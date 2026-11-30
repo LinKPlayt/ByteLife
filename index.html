@@ -5227,6 +5227,7 @@ const placeOf = k => PLACES.find(p => p.key === k) || PLACES[0];
 const curPlace = () => placeOf(state && state.place);
 const placeName = k => placeOf(k).name;
 const placeTitle = k => { const n = placeName(k); return n.charAt(0).toUpperCase() + n.slice(1); };
+const aan = w => (/^[aeiou]/i.test(w) && !/^(uni|use|eu|one)/i.test(w) ? 'an ' : 'a ') + w;
 const placeTrack = (t, p) => ((p || curPlace()).tracks || {})[t] || {};
 const placePay = (t, p) => { p = p || curPlace(); return t === 'Military' ? 1 : p.pay * (1 + (placeTrack(t, p).pay || 0)) * (1 + cityHeat(p.key) / 2); };
 const placeHire = (t, p) => { p = p || curPlace(); return (p.hire || 0) + (placeTrack(t, p).hire || 0) + Math.round(cityHeat(p.key) * 40); };
@@ -5328,7 +5329,7 @@ function placeCardHtml(){
   h += spotsHtml();
   if(placeDating() !== 1 && state.age >= 18 && !hasRel('Spouse')) h += `<div class="owned">${placeDating() > 1 ? 'Big-city dating: more singles, better odds on a date.' : 'Small-town dating: fewer singles around.'}</div>`;
   const lived = placesLived();
-  if(lived.length > 1) h += `<div class="owned">Places lived: ${lived.map(placeTitle).join(' → ')}.</div>`;
+  if(lived.length > 1) h += `<div class="owned">Places lived: ${lived.map(placeName).join(' → ')}.</div>`;
   if(state.age >= 18){
     const blk = moveBlock();
     h += `<div class="assetbuy"><button onclick="toggleMoveList()" ${blk ? 'disabled' : ''}>${state.moveOpen && !blk ? 'Hide other cities' : 'Look at moving'}</button>${blk ? '<span class="sub-meta"> ' + blk + '</span>' : ''}</div>`;
@@ -5372,10 +5373,10 @@ function moveTo(key, step){
   if(j && !notCareer(j) && !step.job){
     const ratio = placePay(j.track, p) / placePay(j.track, cur), opts = [];
     if(REMOTE_TRACKS.includes(j.track)) opts.push({label:`Keep working remotely <span class="sub-meta">${ratio < 0.97 ? 'pay adjusts to ' + fmt(Math.round(j.salary * Math.max(0.85, ratio) / 100) * 100) : 'same pay, ' + fmt(j.salary)}</span>`, run:() => moveTo(key, Object.assign({}, step, {job:'remote'}))});
-    if(!NO_TRANSFER.includes(j.track)) opts.push({label:`Ask for a transfer to ${placeTitle(key)} <span class="sub-meta">pay becomes about ${fmt(Math.round(j.salary * ratio / 100) * 100)}</span>`, run:() => moveTo(key, Object.assign({}, step, {job:'transfer'}))});
+    if(!NO_TRANSFER.includes(j.track)) opts.push({label:`Ask for a transfer to ${placeName(key)} <span class="sub-meta">pay becomes about ${fmt(Math.round(j.salary * ratio / 100) * 100)}</span>`, run:() => moveTo(key, Object.assign({}, step, {job:'transfer'}))});
     opts.push({label:`Quit and look for work there <span class="sub-meta">leave your job as ${j.title.toLowerCase()}</span>`, run:() => moveTo(key, Object.assign({}, step, {job:'quit'}))});
     opts.push({label:'Stay put after all', run:() => {}});
-    return presentCustom(`<b>Moving to ${placeTitle(key)}.</b> What happens to ${state.name}'s job as ${j.title.toLowerCase()}?`, opts, 'moving truck boxes city');
+    return presentCustom(`<b>Moving to ${placeName(key)}.</b> What happens to ${state.name}'s job as ${j.title.toLowerCase()}?`, opts, 'moving truck boxes city');
   }
   // then: the home, if they own one here
   if(own && !step.home){
@@ -5384,7 +5385,7 @@ function moveTo(key, step){
       {label:'Keep it and rent it out <span class="sub-meta">become a long-distance landlord</span>', run:() => moveTo(key, Object.assign({}, step, {home:'rent'}))},
       {label:'Stay put after all', run:() => {}},
     ];
-    return presentCustom(`<b>Moving to ${placeTitle(key)}.</b> What should ${state.name} do with the ${own.name}?`, opts, 'moving house sale');
+    return presentCustom(`<b>Moving to ${placeName(key)}.</b> What should ${state.name} do with the ${own.name}?`, opts, 'moving house sale');
   }
   relocate(key, Object.assign({cost}, step));
   render();
@@ -5554,13 +5555,13 @@ function jobPlaceHtml(){
   lines.push(`Job hunting in ${placeName(p.key)}${heat ? ' (' + heat + ')' : ''}${f.strong.length ? ': strong for ' + f.strong.join(', ') : ''}${f.weak.length ? (f.strong.length ? '; ' : ': ') + 'few jobs in ' + f.weak.join(', ') : ''}.`);
   if(j && !notCareer(j)){
     const score = x => placeHire(j.track, x) + (placePay(j.track, x) - 1) * 40;
-    const best = PLACES.slice().sort((x, y) => score(y) - score(x)).slice(0, 3).map(x => placeTitle(x.key));
+    const best = PLACES.slice().sort((x, y) => score(y) - score(x)).slice(0, 3).map(x => placeName(x.key));
     lines.push(`Best places for ${j.track.toLowerCase()}: ${andList(best)}.`);
   }
   return `<div class="fnote">${lines.join(' ')}</div>`;
 }
 function placeLifeText(){
-  const L = placesLived().filter((k, i, a) => a.indexOf(k) === i).map(placeTitle);
+  const L = placesLived().filter((k, i, a) => a.indexOf(k) === i).map(placeName);
   return (L.length > 1 ? ` Home was ${L[0]}, then ${andList(L.slice(1))}.` : ` They spent their life in ${L[0]}.`) + (state.honoredAge != null ? ` ${placeTitle(state.homeTown)} honored them at ${state.honoredAge}.` : '');
 }
 // ---- Places, part three: job offers from other cities, a spouse's offer, long distance, and hometown honors ----
@@ -5602,12 +5603,12 @@ function jobOffer(a){
     }},
     {label:'Turn it down', run:() => pushEntry(a, `${n} turns down a job offer in ${placeName(p.key)} and stays in ${placeName(state.place)}.`, {happy:1})},
   ];
-  presentCustom(`<b>A company in ${placeTitle(p.key)} wants ${n}.</b> They offer ${fmt(sal)} a year to do ${j.title.toLowerCase()} work there, ${Math.round((sal / j.salary - 1) * 100)}% more than now, and will pay for the move.`, opts, 'job offer letter city');
+  presentCustom(`<b>A company in ${placeName(p.key)} wants ${n}.</b> They offer ${fmt(sal)} a year to do ${j.title.toLowerCase()} work there, ${Math.round((sal / j.salary - 1) * 100)}% more than now, and will pay for the move.`, opts, 'job offer letter city');
   return true;
 }
 function takeOffer(key, sal, own){
   if(own){
-    return presentCustom(`<b>Moving to ${placeTitle(key)}.</b> What should ${state.name} do with the ${own.name}?`, [
+    return presentCustom(`<b>Moving to ${placeName(key)}.</b> What should ${state.name} do with the ${own.name}?`, [
       {label:'Sell it', run:() => takeOffer2(key, sal, 'sell')},
       {label:'Keep it and rent it out', run:() => takeOffer2(key, sal, 'rent')},
     ], 'moving house sale');
@@ -5626,10 +5627,10 @@ function spouseOffer(a, sp){
   const mine = !j || notCareer(j) ? null : REMOTE_TRACKS.includes(j.track) ? 'remote' : NO_TRANSFER.includes(j.track) ? 'quit' : 'transfer';
   const jobTxt = !j || notCareer(j) ? '' : mine === 'remote' ? 'you keep your job remotely' : mine === 'transfer' ? 'you ask for a transfer' : 'you leave your job';
   const opts = [
-    {label:`Move to ${placeTitle(p.key)} together <span class="sub-meta">${sp.name}'s pay rises about ${Math.round((raise - 1) * 100)}%${jobTxt ? '; ' + jobTxt : ''}; their company pays for the move</span>`, run:() => {
+    {label:`Move to ${placeName(p.key)} together <span class="sub-meta">${sp.name}'s pay rises about ${Math.round((raise - 1) * 100)}%${jobTxt ? '; ' + jobTxt : ''}; their company pays for the move</span>`, run:() => {
       const own = homeHere();
       const go = home => { sp.baseSalary = Math.round(((sp.baseSalary === undefined ? (sp.baseSalary = rint(15, 85) * 1000) : sp.baseSalary)) * raise / 100) * 100; bump(sp, 10); relocate(p.key, {job: mine || undefined, home, why:`for ${sp.name}'s new job`}); render(); };
-      if(own) return presentCustom(`<b>Moving to ${placeTitle(p.key)}.</b> What should ${n} do with the ${own.name}?`, [{label:'Sell it', run:() => go('sell')}, {label:'Keep it and rent it out', run:() => go('rent')}], 'moving house sale');
+      if(own) return presentCustom(`<b>Moving to ${placeName(p.key)}.</b> What should ${n} do with the ${own.name}?`, [{label:'Sell it', run:() => go('sell')}, {label:'Keep it and rent it out', run:() => go('rent')}], 'moving house sale');
       go();
     }},
     {label:`Ask ${sp.name} to turn it down <span class="sub-meta">you stay; they may resent it</span>`, run:() => {
@@ -5637,7 +5638,7 @@ function spouseOffer(a, sp){
       pushEntry(a, `${sp.name} turns down a big job in ${placeName(p.key)} so the family can stay in ${placeName(state.place)}. ${sp.closeness < 45 ? 'It hangs over the marriage for a long time.' : 'They tell ' + n + ' it was the right call, mostly.'}`, {happy:-2});
     }},
   ];
-  presentCustom(`<b>${sp.name} is offered a job in ${placeTitle(p.key)}.</b> It is a step up, and they really want it, but it means moving.`, opts, 'job offer letter city');
+  presentCustom(`<b>${sp.name} is offered a job in ${placeName(p.key)}.</b> It is a step up, and they really want it, but it means moving.`, opts, 'job offer letter city');
   return true;
 }
 // a partner who stayed behind: visits, strain, and sometimes a happy ending
@@ -13143,7 +13144,7 @@ function estatePlanHtml(){
 // kind: acute heals by itself within a year; chronic lasts until it resolves or is managed; cancer has stages.
 // silent conditions stay hidden until a checkup or until they get bad enough to notice.
 const CONDITIONS = {
-  flu:         {name:'the flu', onset:'comes down with a nasty flu', kind:'acute', min:0, rate:0.09, hit:{health:-3, happy:-1}},
+  flu:         {name:'the flu', onset:'comes down with a nasty flu', onsets:['comes down with a nasty flu', 'spends a miserable week in bed with the flu', 'catches the flu that is going around', 'is knocked flat by the flu for a few days'], quiet:true, kind:'acute', min:0, rate:0.09, hit:{health:-3, happy:-1}},
   bone:        {name:'a broken bone', onset:'breaks a bone in an accident', kind:'acute', min:3, rate:0.025, hit:{health:-5, happy:-3}, treat:'a cast and physio', cost:1500, untreatedExtra:{health:-4}},
   pneumonia:   {name:'pneumonia', onset:'comes down with pneumonia', kind:'acute', min:0, rate:0.01, aging:true, hit:{health:-7}, treat:'antibiotics and rest', cost:900, mort:0.03, mortTreated:0.003, death:'of pneumonia'},
   asthma:      {name:'asthma', kind:'chronic', min:2, max:14, rate:0.012, hit:{health:-3}, managed:{health:-1}, treat:'an inhaler', cost:300, yearly:true, mort:0.002, resolve:0.08, death:'after a severe asthma attack'},
@@ -13225,7 +13226,8 @@ function deathRoll(a){
 }
 function diagnose(c, how){
   c.known = true;
-  pushEntry(state.age, `${how || 'A doctor'} ${how ? 'reveals' : 'diagnoses'} ${state.name} with ${condLabel(c)}.`, {happy:-3});
+  const what = condLabel(c);
+  pushEntry(state.age, how === 'symptoms' ? `${state.name} sees a doctor about worrying symptoms and is diagnosed with ${what}.` : `${how || 'A doctor'} ${how ? 'reveals' : 'diagnoses'} ${state.name} with ${what}.`, {happy:-3});
 }
 function checkup(silent){
   const found = H().conditions.filter(c => !c.known);
@@ -13320,7 +13322,7 @@ function healthYear(a, canPrompt){
   conds.slice().forEach(c => {
     const d = CONDITIONS[c.key];
     if(d.kind === 'acute'){
-      if(a > c.since){ H().conditions = H().conditions.filter(x => x !== c); if(d.untreatedExtra) applyDelta(d.untreatedExtra); pushEntry(a, `${n} gets over ${d.name}${d.untreatedExtra ? ', though it never quite healed right' : ''}.`, {}); }
+      if(a > c.since){ H().conditions = H().conditions.filter(x => x !== c); if(d.untreatedExtra) applyDelta(d.untreatedExtra); if(!d.quiet) pushEntry(a, `${n} gets over ${d.name}${d.untreatedExtra ? ', though it never quite healed right' : ''}.`, {}); }
       return;
     }
     if(d.kind === 'cancer'){
@@ -13339,7 +13341,7 @@ function healthYear(a, canPrompt){
     if(eff.health && Math.random() > 0.4) delete eff.health;
     applyDelta(eff);
     if(d.drain && !c.treated) applyDelta({money:-inflR(d.drain, 10)});
-    if(!c.known && Math.random() < 0.25){ diagnose(c, 'Symptoms'); if(canPrompt && treatmentPrompt(c)) canPrompt = false; }
+    if(!c.known && Math.random() < 0.25){ diagnose(c, 'symptoms'); if(canPrompt && treatmentPrompt(c)) canPrompt = false; }
     const resolve = c.treated ? (d.resolveTreated || d.resolve || 0) : (d.resolve || 0);
     if(resolve && Math.random() < resolve * (d.mood && state.stats.happy > 55 ? 1.5 : 1)){
       H().conditions = H().conditions.filter(x => x !== c);
@@ -13352,7 +13354,7 @@ function healthYear(a, canPrompt){
     const cost = inflR(150, 5);
     presentCustom(`${n}'s doctor's office calls: it has been ${H().lastCheckup === null ? 'years' : (a - H().lastCheckup) + ' years'} since ${n}'s last checkup.`, [
       {label:`Book a checkup (${fmt(cost)})`, run:() => doCheckup()},
-      {label:"Skip it", run:() => pushEntry(state.age, `${n} puts off the checkup again.`, {})},
+      {label:"Skip it", run:() => { H().skipped = (H().skipped || 0) + 1; pushEntry(state.age, H().skipped > 1 ? `${n} puts off the checkup again.` : `${n} puts off the checkup for now.`, {}); }},
     ]);
     canPrompt = false;
   }
@@ -13369,7 +13371,7 @@ function healthYear(a, canPrompt){
     if(Math.random() < onsetChance(key, CONDITIONS[key], a)){
       const c = addCondition(key, a), d = CONDITIONS[key];
       if(c.known){
-        pushEntry(a, d.kind === 'acute' ? `${n} ${d.onset}.` : `${n} is diagnosed with ${d.name}.`, d.kind === 'acute' ? {} : {happy:-3});
+        pushEntry(a, d.kind === 'acute' ? `${n} ${d.onsets ? pick(d.onsets) : d.onset}.` : `${n} is diagnosed with ${d.name}.`, d.kind === 'acute' ? {} : {happy:-3});
         if(canPrompt && treatmentPrompt(c)) canPrompt = false;
       }
     }
@@ -14943,7 +14945,12 @@ function moveBackHome(ok){
 function homeYear(a){
   if(a < 18 || state.movedOut || !parentsHome()) return false;
   if(state.homeChoice === 'home'){
-    if(a >= 26 && Math.random() < 0.25) pushEntry(a, `Friends tease ${state.name} about still living with their parents.`, {happy:-2});
+    if(a >= 26 && Math.random() < 0.25 && !(a - (state.homeTeaseAge || 0) < 3)){
+      const n = state.name, L = [`Friends tease ${n} about still living with their parents.`, `${n}'s parents ask, again, when ${n} plans to find a place of their own.`,
+        `A date ends awkwardly when ${n} admits they still live with their parents.`, `${n} still sleeps under the posters from high school in their childhood bedroom.`];
+      state.homeTeaseN = (state.homeTeaseN || 0) + 1; state.homeTeaseAge = a;
+      pushEntry(a, L[(state.homeTeaseN - 1) % L.length], {happy:-2});
+    }
     return false;
   }
   if(state.homeChoice) return false;
@@ -15313,6 +15320,7 @@ const LIFESTYLES = {
   frugal:{label:'Frugal', mult:0.7, rent:0.8, happy:-2, blurb:'cheap rent, cooking at home, few treats'},
   comfortable:{label:'Comfortable', mult:1, rent:1, happy:0, blurb:'a normal life'},
   lavish:{label:'Lavish', mult:1.9, rent:1.6, happy:3, blurb:'a nice place, eating out, the good stuff'},
+  luxury:{label:'Luxury', mult:4.5, rent:3.5, happy:5, blurb:'a grand home, first class travel, the very best of everything'},
 };
 function setLifestyle(k){ state.lifestyle = k; renderPanel(); }
 // a spouse brings in their own income after tax until they retire
@@ -15458,7 +15466,7 @@ function yearlyFinances(a){
     const bits = [];
     if(kidCost) bits.push(fmt(kidCost) + ' on the kids');
     if(studentShort) bits.push(fmt(studentShort) + ' borrowed in student loans for living costs');
-    pushEntry(a, `${state.name} brings in ${fmt(income)} and spends ${fmt(expenses)} on living costs${bits.length ? ' (' + bits.join(', ') + ')' : ''}.`, {money:net});
+    pushEntry(a, `${state.name} ${income < 0 ? 'takes a ' + fmt(-income) + ' loss' : 'brings in ' + fmt(income)} and spends ${fmt(expenses)} on living costs${bits.length ? ' (' + bits.join(', ') + ')' : ''}${net >= 1000 ? ', leaving ' + fmt(net) : net <= -1000 ? ', running ' + fmt(-net) + ' short' : ''}.`, {money:net});
   }
   state.lastAutoSaved = 0; state.lastAutoInvested = 0;
   if(state.autoSave > 0 && net > 0 && state.money > 0){
@@ -15475,7 +15483,8 @@ function yearlyFinances(a){
   if(a >= 18 && state.money <= -20000 * econ.cumInflation) coverWithAssets(a);
   if(net < 0 && !e.program && state.lifestyle !== 'frugal' && !state.tipFrugal && state.money < 0){
     state.tipFrugal = true;
-    pushEntry(a, `Money is tight. Switching to a frugal lifestyle in the Bank tab would cut ${state.name}'s living costs by about a third.`, {});
+    const big = state.lifestyle === 'luxury' || state.lifestyle === 'lavish';
+    pushEntry(a, big ? `Money is tight. Scaling back from a ${LIFESTYLES[state.lifestyle].label.toLowerCase()} lifestyle in the Bank tab would cut ${state.name}'s living costs by ${state.lifestyle === 'luxury' ? 'more than half' : 'about a third'}.` : `Money is tight. Switching to a frugal lifestyle in the Bank tab would cut ${state.name}'s living costs by about a third.`, {});
   }
   // a minor's shortfall is their parents' problem
   if(a < 18 && state.money < 0 && !jailed && state.relationships.some(r => r.type === 'Mother' || r.type === 'Father')) pushEntry(a, `${state.name}'s parents quietly cover the ${fmt(-state.money)} they owe.`, {money:-state.money, family:-2});
@@ -16576,7 +16585,8 @@ function convertCoworkersToFriends(){
 // Long lives need a plan for the later decades: retire from 60, auto-retire at 70, and a pension that tracks the cost of living.
 function pensionFor(){
   const floor = 16000 * state.econ.cumInflation;                         // basic state pension, indexed to living costs
-  const earned = state.peakSalary * 0.40 * Math.min(1, state.workYears / 35);   // what a full career adds
+  // what a full career adds: 40% of the best salary, counted up to a cap like the Social Security wage base; savings fund the rest
+  const earned = Math.min(state.peakSalary, 180000 * state.econ.cumInflation) * 0.40 * Math.min(1, state.workYears / 35);
   return Math.round(Math.max(floor, floor * 0.6 + earned) / 100) * 100;
 }
 function retire(silent){
@@ -16818,7 +16828,7 @@ function mePanelHtml(){
   if(k.earned) facts.push("Made " + fmt(k.earned) + " from crime");
   if(state.fame.peak >= 10) facts.push("Fame: " + fameTier(state.fame.level).toLowerCase() + (state.fame.peak > state.fame.level + 10 ? ", once " + fameTier(state.fame.peak).toLowerCase() : "") + (state.fame.awards.length ? ", " + state.fame.awards.length + " award" + (state.fame.awards.length > 1 ? "s" : "") : ""));
   if(state.lineage.length) facts.push("Descended from " + state.lineage.map(x => x.name).join(" → "));
-  { const pl = placesLived(); facts.push(pl.length > 1 ? 'Lived in ' + pl.map(placeTitle).join(' → ') : 'Has always lived in ' + placeName(pl[0])); }
+  { const pl = placesLived(); facts.push(pl.length > 1 ? 'Lived in ' + pl.map(placeName).join(' → ') : 'Has always lived in ' + placeName(pl[0])); }
   if(facts.length) h += '<div class="plabel">Life so far</div><div class="invrow"><div class="owned">' + facts.join("<br>") + "</div></div>";
   h += lifeNumbersHtml();
   h += crossroadsHtml();
@@ -20596,7 +20606,7 @@ const CROSSROADS = [
       }},
       {label:'Keep the steady job', pros:['security and a paycheck'], cons:['the idea stays an idea'], run:() => {
         pushEntry(a, `${state.name} decides the risk is too big and keeps their job.`, {happy:-2});
-        seedThread('xr', {kind:'idea', name:t.name.toLowerCase()}, `Kept the job instead of launching a ${t.name.toLowerCase()}`, rint(4, 7), 'idea');
+        seedThread('xr', {kind:'idea', name:t.name.toLowerCase()}, `Kept the job instead of launching ${aan(t.name.toLowerCase())}`, rint(4, 7), 'idea');
       }},
     ]);
   }},
@@ -21004,7 +21014,7 @@ CHAINS.xr = {
     endThread(th, `${th.data.name} became a modest, real business`, 'good');
   },
   idea(th, a){
-    if(Math.random() < 0.35){ pushEntry(a, `Someone else launches a ${th.data.name} almost exactly like the one ${state.name} dreamed up, and it's a hit.`, {happy:-7}); return endThread(th, 'Someone else built it, and it worked', 'mixed'); }
+    if(Math.random() < 0.35){ pushEntry(a, `Someone else launches ${aan(th.data.name)} almost exactly like the one ${state.name} dreamed up, and it's a hit.`, {happy:-7}); return endThread(th, 'Someone else built it, and it worked', 'mixed'); }
     endThread(th, 'The steady path held up', 'good');
   },
   topjob(th, a){
