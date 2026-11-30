@@ -545,6 +545,14 @@
   .switch:checked::after{ left:20px; }
   .switch:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
   .set-note{ font-size:12px; color:var(--muted); line-height:1.45; }
+  .wn-sub{ font-size:12.5px; color:var(--muted); margin:0 0 10px; }
+  .wn-group{ border-top:1px solid var(--line); padding:10px 0 4px; }
+  .wn-group:first-of-type{ border-top:none; padding-top:2px; }
+  .wn-title{ font-size:11.5px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin-bottom:6px; }
+  .wn-list{ margin:0; padding:0; list-style:none; display:grid; gap:7px; }
+  .wn-list li{ display:grid; grid-template-columns:22px 1fr; gap:6px; font-size:13.5px; line-height:1.45; color:var(--ink); }
+  .wn-list li span:first-child{ text-align:center; }
+  #wnModal .modal-btns{ position:sticky; bottom:-20px; margin:12px -20px -20px !important; padding:12px 20px 16px; background:var(--surface); border-top:1px solid var(--line); }
   .set-danger{ background:transparent; border:1px solid rgba(229,72,77,0.45); color:var(--red); padding:9px 12px; border-radius:10px; font-size:12.5px; }
   .id-btns{ display:flex; flex-direction:column; gap:6px; flex:none; align-self:flex-start; }
   .pinned-top .id-btns .audio-btn{ position:static; }
@@ -802,6 +810,13 @@
     <div class="modal-btns" style="margin-top:14px;"><button id="achClose" onclick="closeAchievements()" style="background:var(--accent);color:#fff;">Close</button></div>
   </div>
 </div>
+<div class="modal" id="wnModal" hidden onclick="if(event.target === this) closeWhatsNew()">
+  <div class="modal-card wide-card" role="dialog" aria-modal="true" aria-labelledby="wnHead">
+    <h3 id="wnHead">🛠️ What's new</h3>
+    <div id="wnBody"></div>
+    <div class="modal-btns" style="margin-top:12px;"><button id="wnClose" onclick="closeWhatsNew()" style="background:var(--accent);color:#fff;">Got it</button></div>
+  </div>
+</div>
 <div class="modal" id="setModal" hidden onclick="if(event.target === this) closeSettings()">
   <div class="modal-card wide-card" role="dialog" aria-modal="true" aria-label="Settings">
     <h3>⚙️ Settings</h3>
@@ -1054,6 +1069,7 @@ function renderSettings(){
   h += '<div class="set-group"><div class="set-title">Cheats</div>' +
     sw('cheats', '🛠️ Cheat menu', 'adds a cheat button next to settings during a life') +
     '<div class="set-note">Using any cheat turns off achievements for that life and for the heirs who inherit from it.' + (state && state.cheated ? ' <b>This life has used cheats.</b>' : '') + '</div></div>';
+  h += '<div class="set-group"><div class="set-title">Updates</div><div class="swatches"><button onclick="closeSettings();openWhatsNew()">🛠️ What\'s new in this update</button></div></div>';
   h += '<div class="set-group"><div class="set-title">Data</div><div class="swatches">' +
     (playing() && state.alive ? '<button class="set-danger" onclick="closeSettings();restartLife()">Start a new life</button>' : '') +
     '<button class="set-danger" onclick="resetSettings()">Reset settings</button><button class="set-danger" onclick="resetAchievements()">Erase achievements</button></div></div>';
@@ -3232,7 +3248,6 @@ const COND = {
   partner:()=>hasRel('Partner','Spouse'), spouse:()=>hasRel('Spouse'), single:()=>!hasRel('Partner','Spouse'),
   kids:()=>hasRel('Child'), minorKid:()=>state.relationships.some(r => r.type === 'Child' && r.age < 18), golden:()=>state.relationships.some(r => r.type === 'Spouse' && r.marriedAge != null && state.age - r.marriedAge >= 50), youngKid:()=>state.relationships.some(r => r.type === 'Child' && r.age >= 5 && r.age <= 17), teenKid:()=>state.relationships.some(r => r.type === 'Child' && r.age >= 15 && r.age <= 19), adultKid:()=>state.relationships.some(r => r.type === 'Child' && r.age >= 20), grandkids:()=>hasRel('Grandchild'), parents:()=>hasRel('Mother','Father'), sibling:()=>hasRel('Sibling'),
   friends:()=>hasRel('Friend'), tenured:()=>!!state.job && !['Military', 'Politics'].includes(state.job.track) && state.job.years >= 5 && !state.crime.prison,
-  adultKid:()=>state.relationships.some(r => r.type === 'Child' && r.age >= 20),
   home:()=>state.assets.some(x => x.category === 'Homes'), car:()=>drives(), nocar:()=>!drives(), learner:()=>['none', 'permit'].includes(lic().status), athome:()=>!state.seniorHome, inhome:()=>!!state.seniorHome, traveler:()=>!!state.travel && state.travel.trips >= 3,
   landlord:()=>state.assets.some(x => x.category === 'Real Estate'),
   renter:()=>state.age >= 20 && !state.assets.some(x => x.category === 'Homes'),
@@ -4102,6 +4117,7 @@ function ageUpYear(){
   crimeYear(a);
   if(state.crime.prison){ prisonYear(a); goalsYear(a); capsuleYear(a); render(); return; }
   const schoolPrompted = schoolYear(a);
+  parentsGoneYear(a);
   const prompted = healthYear(a, !schoolPrompted) || schoolPrompted || homeYear(a) || justiceYear(a) || crossroadsYear(a);   // a crossroads takes the year's main decision
   yearlyFinances(a);
   workYear(a);
@@ -14950,6 +14966,15 @@ function moveBackHome(ok){
   render();
 }
 // At 18, the choice: stay home and save, or move out and rent. Returns true if it asked.
+// an adult still at home whose parents have both died: they stay while the estate is settled, then keep the family home or rent
+function parentsGoneYear(a){
+  if(a < 18 || state.movedOut || state.crime.prison || state.relationships.some(r => r.type === 'Mother' || r.type === 'Father')) return;
+  if((state.estates || []).some(e => e.homeValue)) return;
+  const own = state.assets.find(x => x.category === 'Homes' && !x.rental);
+  if(own){ state.movedOut = true; state.homeChoice = 'out'; state.relationships.forEach(r => { if(r.type === 'Sibling') r.livingTogether = false; }); pushEntry(a, `${state.name} stays on in the ${own.name.toLowerCase()}, now theirs to run.`, {}); }
+  else if((state.departed || []).some(d => /^(mother|father|mom|dad)$/i.test(d.label))) moveOut(a, `With their parents gone, ${state.name} rents a place of their own.`, {happy:-2});
+  else moveOut(a, `${state.name} ages out of foster care and rents a small place of their own.`, {happy:-1});
+}
 function homeYear(a){
   if(a < 18 || state.movedOut || !parentsHome()) return false;
   if(state.homeChoice === 'home'){
@@ -22072,6 +22097,41 @@ function openAchievements(){
   document.getElementById('achModal').hidden = false;
 }
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
+// ---------- What's new: the notes for the latest update, shown once to returning players ----------
+const WN_KEY = "bytelife-update-seen";
+const UPDATE_NOTES = {id:'2026-11-bugfix', title:'Bug fix update', date:'November 2026', groups:[
+  ['Fixes', [
+    ['🏠', 'Adults whose parents had both died could stay "living with their parents" for the rest of their life without paying rent. Now they move into the family home if they keep it, or rent a place of their own.'],
+    ['🧒', 'People raised in foster care now move out at 18 instead of living rent-free with nobody.'],
+    ['💼', 'Movie stars and other top earners could retire on pensions of millions a year. Pensions now top out at about $82,000 a year in today\'s money, so save and invest if you earn a lot.'],
+    ['✏️', 'Fixed grammar in many lines: diagnoses ("A checkup reveals that…"), "a"/"an" before business names, and places like "the countryside" capitalized mid-sentence.'],
+    ['💵', 'A year where income came out negative read "brings in -$12,000". It now says "takes a $12,000 loss".'],
+  ]],
+  ['Improvements', [
+    ['💎', 'New Luxury lifestyle in the Bank tab, above Lavish, for the very rich.'],
+    ['📒', 'The yearly money line now says what is left over, or how far short you ran. Kids now see their allowance instead of "spends $0 on living costs".'],
+    ['🔁', 'Fewer repeated lines: the flu, teasing about living at home, missed loan payments and life without a car now vary and come less often.'],
+    ['🩺', 'If you skip a checkup the first time, it says "for now" instead of "again".'],
+  ]],
+]};
+function whatsNewHtml(){
+  const u = UPDATE_NOTES;
+  return `<p class="wn-sub">${u.title} · ${u.date}</p>` + u.groups.map(([t, items]) => `<div class="wn-group"><div class="wn-title">${t}</div><ul class="wn-list">${items.map(([ic, tx]) => `<li><span aria-hidden="true">${ic}</span><span>${tx}</span></li>`).join('')}</ul></div>`).join('');
+}
+function openWhatsNew(){
+  document.getElementById('wnBody').innerHTML = whatsNewHtml();
+  document.getElementById('wnModal').hidden = false;
+  try{ localStorage.setItem(WN_KEY, UPDATE_NOTES.id); } catch(e){}
+}
+function closeWhatsNew(){ document.getElementById('wnModal').hidden = true; }
+// only players who have been here before see it on their own; a brand-new player has nothing to compare with
+function whatsNewOnLoad(){
+  let seen = null, returning = false;
+  try{ seen = localStorage.getItem(WN_KEY); returning = !!(localStorage.getItem(SAVE_KEY) || localStorage.getItem(ACH_KEY) || localStorage.getItem(SET_KEY)); } catch(e){ return; }
+  if(seen === UPDATE_NOTES.id) return;
+  if(returning) openWhatsNew();
+  else try{ localStorage.setItem(WN_KEY, UPDATE_NOTES.id); } catch(e){}
+}
 function milestonesHtml(limit){
   const ms = (state.milestones || []).slice();
   if(!ms.length) return '';
@@ -22146,12 +22206,14 @@ audioWire();
 renderSetup();
 achSetupLabel();
 resumeGame();
+whatsNewOnLoad();
 document.addEventListener("visibilitychange", () => { if(document.hidden) saveGame(); });
 window.addEventListener("pagehide", saveGame);
 // keyboard: Space or Enter ages up, 1-4 picks an answer
 document.addEventListener("keydown", e => {
   if(!document.getElementById("modal").hidden){ if(e.key === "Escape") closeConfirm(false); return; }
   if(!document.getElementById("achModal").hidden){ if(e.key === "Escape") closeAchievements(); return; }
+  if(!document.getElementById("wnModal").hidden){ if(e.key === "Escape") closeWhatsNew(); return; }
   if(!document.getElementById("portraitModal").hidden){ if(e.key === "Escape") closePortrait(); return; }
   if(!document.getElementById("setModal").hidden){ if(e.key === "Escape") closeSettings(); return; }
   if(!document.getElementById("cheatModal").hidden){ if(e.key === "Escape") closeCheats(); return; }
