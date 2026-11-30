@@ -5862,7 +5862,11 @@ function commuteYear(a){
   const p = curPlace(), n = state.name, works = state.job && !state.job.remote && !notCareer(state.job);
   if(!works && !state.edu.school) return;
   const car = drives();
-  if(!p.transit && !car && Math.random() < 0.3) pushEntry(a, `Without a car in ${placeName(p.key)}, ${n} loses hours to buses, rides and favors.`, {happy:-2});
+  if(!p.transit && !car && Math.random() < 0.3){
+    if(state.noCarAge != null && a - state.noCarAge < 4) applyDelta({happy:-2});
+    else { state.noCarN = (state.noCarN || 0) + 1; state.noCarAge = a;
+      pushEntry(a, [`Without a car in ${placeName(p.key)}, ${n} loses hours to buses, rides and favors.`, `${n} misses another ride and gets to work late. ${placeTitle(p.key)} is a hard place to live without a car.`, `${n} spends another year begging rides around ${placeName(p.key)}. A used car would change everything.`][(state.noCarN - 1) % 3], {happy:-2}); }
+  }
   else if(p.transit && car && works && Math.random() < 0.25){ const c = inflR(1800 * p.col, 50); pushEntry(a, `${n} spends ${fmt(c)} on parking and tickets this year. In ${placeName(p.key)} the car mostly sits.`, {money:-c, happy:-1}); }
   else if(works && p.commute >= 38 && Math.random() < 0.15) pushEntry(a, `${n}'s ${p.commute}-minute commute wears them down.`, {happy:-2});
   else if(works && p.commute <= 15 && Math.random() < 0.12) pushEntry(a, `${n}'s commute is ${p.commute} minutes, and they are home in time for dinner every night.`, {happy:2});
@@ -13144,7 +13148,7 @@ function estatePlanHtml(){
 // kind: acute heals by itself within a year; chronic lasts until it resolves or is managed; cancer has stages.
 // silent conditions stay hidden until a checkup or until they get bad enough to notice.
 const CONDITIONS = {
-  flu:         {name:'the flu', onset:'comes down with a nasty flu', onsets:['comes down with a nasty flu', 'spends a miserable week in bed with the flu', 'catches the flu that is going around', 'is knocked flat by the flu for a few days'], quiet:true, kind:'acute', min:0, rate:0.09, hit:{health:-3, happy:-1}},
+  flu:         {name:'the flu', onset:'comes down with a nasty flu', onsets:['comes down with a nasty flu', 'spends a miserable week in bed with the flu', 'catches the flu that is going around', 'is knocked flat by the flu for a few days'], quiet:true, kind:'acute', min:0, rate:0.07, hit:{health:-3, happy:-1}},
   bone:        {name:'a broken bone', onset:'breaks a bone in an accident', kind:'acute', min:3, rate:0.025, hit:{health:-5, happy:-3}, treat:'a cast and physio', cost:1500, untreatedExtra:{health:-4}},
   pneumonia:   {name:'pneumonia', onset:'comes down with pneumonia', kind:'acute', min:0, rate:0.01, aging:true, hit:{health:-7}, treat:'antibiotics and rest', cost:900, mort:0.03, mortTreated:0.003, death:'of pneumonia'},
   asthma:      {name:'asthma', kind:'chronic', min:2, max:14, rate:0.012, hit:{health:-3}, managed:{health:-1}, treat:'an inhaler', cost:300, yearly:true, mort:0.002, resolve:0.08, death:'after a severe asthma attack'},
@@ -13227,7 +13231,7 @@ function deathRoll(a){
 function diagnose(c, how){
   c.known = true;
   const what = condLabel(c);
-  pushEntry(state.age, how === 'symptoms' ? `${state.name} sees a doctor about worrying symptoms and is diagnosed with ${what}.` : `${how || 'A doctor'} ${how ? 'reveals' : 'diagnoses'} ${state.name} with ${what}.`, {happy:-3});
+  pushEntry(state.age, how === 'symptoms' ? `${state.name} sees a doctor about worrying symptoms and is diagnosed with ${what}.` : how ? `${how} reveals that ${state.name} has ${what}.` : `A doctor diagnoses ${state.name} with ${what}.`, {happy:-3});
 }
 function checkup(silent){
   const found = H().conditions.filter(c => !c.known);
@@ -13328,7 +13332,7 @@ function healthYear(a, canPrompt){
     if(d.kind === 'cancer'){
       if(Math.random() < (c.treated ? 0.2 : 0.45) && c.stage < 4){ c.stage++; c.treated = false; }
       applyDelta({health: -2 * c.stage, happy: c.known ? -3 : 0});
-      if(!c.known && c.stage >= 3){ diagnose(c, 'Worrying symptoms'); if(canPrompt && cancerPrompt(c)) canPrompt = false; }
+      if(!c.known && c.stage >= 3){ diagnose(c, 'symptoms'); if(canPrompt && cancerPrompt(c)) canPrompt = false; }
       return;
     }
     if(c.treated && d.yearly){
@@ -14618,7 +14622,11 @@ function loansYear(a){
     }
     l.missedRun = 0;
   });
-  if(missed){ state.missedAges = (state.missedAges || []).concat([a]).slice(-10); adjustCredit(-25); pushEntry(a, `${state.name} misses a loan payment this year — credit takes a hit.`, {}); }
+  if(missed){
+    const prev = state.missedAges || []; let run = 1; while(prev.includes(a - run)) run++;
+    state.missedAges = prev.concat([a]).slice(-10); adjustCredit(-25);
+    pushEntry(a, run === 1 ? `${state.name} misses a loan payment this year — credit takes a hit.` : run === 2 ? `${state.name} misses loan payments again. Late fees pile on and credit sinks further.` : `${state.name} has now missed loan payments ${run} years in a row.`, {});
+  }
 }
 function toCollections(amt){
   const prev = state.loans.find(y => y.type === 'Collections');
@@ -15462,10 +15470,11 @@ function yearlyFinances(a){
     if(!sl.deferred) sl.yearlyPayment = Math.round(sl.balance * sl.apr / (1 - Math.pow(1 + sl.apr, -Math.max(1, sl.yearsLeft))));
     net += studentShort;
   }
-  if(income || expenses){
+  if(!expenses && income > 0 && a < 18) pushEntry(a, flow.allowance && income === flow.allowance ? `${state.name} gets ${fmt(income)} in allowance this year.` : `${state.name} earns ${fmt(income)} this year${flow.allowance ? ', allowance included' : ''}.`, {money:net});
+  else if(income || expenses){
     const bits = [];
     if(kidCost) bits.push(fmt(kidCost) + ' on the kids');
-    if(studentShort) bits.push(fmt(studentShort) + ' borrowed in student loans for living costs');
+    if(studentShort) bits.push(fmt(studentShort) + ' of it borrowed in student loans');
     pushEntry(a, `${state.name} ${income < 0 ? 'takes a ' + fmt(-income) + ' loss' : 'brings in ' + fmt(income)} and spends ${fmt(expenses)} on living costs${bits.length ? ' (' + bits.join(', ') + ')' : ''}${net >= 1000 ? ', leaving ' + fmt(net) : net <= -1000 ? ', running ' + fmt(-net) + ' short' : ''}.`, {money:net});
   }
   state.lastAutoSaved = 0; state.lastAutoInvested = 0;
