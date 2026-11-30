@@ -3700,7 +3700,7 @@ const BANK = [
   E(8,13,'{n} breaks a neighbor\'s window with a ball',[['and does chores to pay for it',{happy:-2,smarts:1}],['and runs before anyone sees',{happy:1}]]),
   E(9,13,'{n} starts collecting rocks',[['and the collection fills a whole shelf',{smarts:2,happy:3}]]),
   E(12,16,'{n} gets braces',[['and hates every photo for two years',{happy:-3,looks:2}]]),
-  E(13,17,'{n} gets a part-time job at a {food} stand',[['and smells like it all summer',{money:900,happy:1}]]),
+  E(13,17,'{n} gets a part-time job at the local {food} stand',[['and smells like it all summer',{money:900,happy:1}]]),
   E(14,17,'{n} stays up all night finishing a project',[['and it gets the best grade in class',{smarts:3,health:-2}],['and falls asleep in the presentation',{happy:-3}]],'school'),
   E(16,19,'{n} goes to prom',[['and dances until the lights come on',{happy:7,looks:1}],['and the date is a disaster',{happy:-3}]]),
   E(18,24,'{n} moves into a tiny apartment with three roommates',[['and they become lifelong friends',{happy:5,friends:4}],['and nobody ever washes a dish',{happy:-3}]]),
@@ -5472,7 +5472,7 @@ function placeYear(a){
     if(Math.random() < 0.15){ d.health = -rint(3, 8); text += ' They are hurt in the chaos.'; }
     pushEntry(a, text, d);
   } else if(a >= 6 && Math.random() < 0.08 * evMult()){
-    pushEntry(a, fill(pick(p.events).replace('{n}', n)) + '.', {happy: rint(1, 3)});
+    pushEntry(a, fill(pickFresh(p.events).replace('{n}', n)) + '.', {happy: rint(1, 3)});
   }
   // children: now and then the family relocates
   if(a < 18 && a >= 3 && parentsHome() && Math.random() < 0.012){
@@ -5537,6 +5537,14 @@ function visitFamily(){
   pushEntry(state.age, `${state.name} flies home to ${placeName(state.homeTown)} to see ${andList(who.slice(0, 3))} (${fmt(c)} for the trip).`, {happy:4});
   render();
 }
+// a local flavor line not used in the last several picks, so a place doesn't keep saying the same thing
+function pickFresh(list){
+  const seen = state.seenFlavor = state.seenFlavor || [];
+  const fresh = list.filter(x => !seen.includes(x));
+  const got = pick(fresh.length ? fresh : list);
+  seen.push(got); if(seen.length > 24) seen.shift();
+  return got;
+}
 const exploreCost = () => inflR(150 * curPlace().col, 10);
 function exploreCity(){
   if(state.age < 14 || state.done.explore || state.crime.prison) return;
@@ -5544,7 +5552,7 @@ function exploreCity(){
   if(state.movedOut) pay(c);
   state.done.explore = true;
   const p = curPlace(), n = state.name, d = {happy: rint(3, 6)};
-  let text = fill(pick(p.events).replace('{n}', n)) + '.';
+  let text = fill(pickFresh(p.events).replace('{n}', n)) + '.';
   if(Math.random() < 0.3) d.smarts = 1;
   if(Math.random() < 0.22 && state.relationships.filter(r => r.type === 'Friend').length < 15){
     const f = newRel('Friend', {age: Math.max(14, state.age + rint(-6, 6)), closeness: rint(30, 45), origin: 'exploring ' + placeName(state.place)});
@@ -5907,8 +5915,8 @@ function housingLabel(){ const t = state.housing.trend; return t <= -0.08 ? 'cra
 function housingYear(a){
   const H = state.housing, was = housingLabel();
   const r = Math.random();
-  if(r < 0.04){ H.trend = -0.1 - Math.random() * 0.08; pushEntry(a, 'The housing market crashes. Property values are falling fast.', state.assets.some(x => x.category === 'Homes' || x.rental) ? {happy:-3} : {}); }
-  else if(r < 0.09){ H.trend = 0.06 + Math.random() * 0.05; if(state.assets.some(x => x.category === 'Homes' || x.rental)) pushEntry(a, 'The housing market is booming, and property values are climbing.', {happy:2}); }
+  if(r < 0.025){ H.trend = -0.1 - Math.random() * 0.08; pushEntry(a, 'The housing market crashes. Property values are falling fast.', state.assets.some(x => x.category === 'Homes' || x.rental) ? {happy:-3} : {}); }
+  else if(r < 0.075){ H.trend = 0.06 + Math.random() * 0.05; if(state.assets.some(x => x.category === 'Homes' || x.rental)) pushEntry(a, 'The housing market is booming, and property values are climbing.', {happy:2}); }
   else H.trend = H.trend * 0.55 + (Math.random() * 0.04 - 0.02);
   H.trend += wfx().housing;
   H.idx = Math.max(0.4, H.idx * (1 + H.trend));
@@ -13383,7 +13391,13 @@ function healthYear(a, canPrompt){
   if(spent > 0){
     state.money += spent;
     const why = [hb.smoke ? 'cigarettes' : '', hb.drink ? 'drinks' : '', hb.diet === 'healthy' && state.movedOut ? 'healthy food' : '', ex && a >= 18 ? (ex === 2 ? 'training' : 'the gym') : '', conds.some(c => c.treated && CONDITIONS[c.key].yearly) ? 'medical care' : '', condOf('addiction') && !condOf('addiction').treated ? 'feeding an addiction' : ''].filter(Boolean);
-    pushEntry(a, `${n} spends ${fmt(spent)} on ${why.length ? why.join(', ').replace(/, ([^,]*)$/, ' and $1') : 'their health'} this year.`, {money:-spent});
+    // the same habits year after year get a line every few years; a change in what the money goes to always shows
+    const what = why.length ? why.join(', ').replace(/, ([^,]*)$/, ' and $1') : 'their health', key = why.join('|'), h = H();
+    h.spentLast = {age:a, amt:spent, what};
+    if(h.spendKey !== key || a - (h.spendAge == null ? -99 : h.spendAge) >= 5){
+      pushEntry(a, h.spendKey === key ? `${n} still spends about ${fmt(spent)} a year on ${what}.` : `${n} spends ${fmt(spent)} on ${what} this year.`, {money:-spent});
+      h.spendKey = key; h.spendAge = a;
+    } else applyDelta({money:-spent});
   }
   // new illnesses
   for(const key in CONDITIONS){
@@ -13399,8 +13413,8 @@ function healthYear(a, canPrompt){
   // teeth left alone for years eventually complain
   const ld = H().lastDentist;
   if(a >= 18 && !state.crime.prison && (ld == null ? a >= 22 : a - ld >= 5) && Math.random() < 0.06){
-    H().lastDentist = a;
-    pushEntry(a, `${n} cracks a neglected tooth and needs a root canal.`, {money:-medCost(1500), health:-1, happy:-3});
+    H().lastDentist = a; const nth = H().cracks = (H().cracks || 0) + 1;
+    pushEntry(a, nth === 1 ? `${n} cracks a neglected tooth and needs a root canal. A dental cleaning every few years would have caught it.` : nth === 2 ? `Another neglected tooth gives out, and ${n} is back in the dentist's chair for a root canal.` : `Yet another neglected tooth means yet another root canal for ${n}.`, {money:-medCost(1500), health:-1, happy:-3});
   }
   return could && !canPrompt;
 }
@@ -14641,7 +14655,7 @@ function loansYear(a){
   if(missed){
     const prev = state.missedAges || []; let run = 1; while(prev.includes(a - run)) run++;
     state.missedAges = prev.concat([a]).slice(-10); adjustCredit(-25);
-    pushEntry(a, run === 1 ? `${state.name} misses a loan payment this year — credit takes a hit.` : run === 2 ? `${state.name} misses loan payments again. Late fees pile on and credit sinks further.` : `${state.name} has now missed loan payments ${run} years in a row.`, {});
+    if(run <= 3 || run % 5 === 0) pushEntry(a, run === 1 ? `${state.name} misses a loan payment this year — credit takes a hit.` : run === 2 ? `${state.name} misses loan payments again. Late fees pile on and credit sinks further.` : `${state.name} has now missed loan payments ${run} years in a row.`, {});
   }
 }
 function toCollections(amt){
@@ -15500,7 +15514,8 @@ function yearlyFinances(a){
     const bits = [];
     if(kidCost) bits.push(fmt(kidCost) + ' on the kids');
     if(studentShort) bits.push(fmt(studentShort) + ' of it borrowed in student loans');
-    pushEntry(a, `${state.name} ${income < 0 ? 'takes a ' + fmt(-income) + ' loss' : 'brings in ' + fmt(income)} and spends ${fmt(expenses)} on living costs${bits.length ? ' (' + bits.join(', ') + ')' : ''}${net >= 1000 ? ', leaving ' + fmt(net) : net <= -1000 ? ', running ' + fmt(-net) + ' short' : ''}.`, {money:net});
+    const left = studentShort ? '' : net >= 1000 ? ', leaving ' + fmt(net) : net <= -1000 ? ', running ' + fmt(-net) + ' short' : '';
+    pushEntry(a, `${state.name} ${income < 0 ? 'takes a ' + fmt(-income) + ' loss and spends' : income < 1 ? 'has no income this year and spends' : 'brings in ' + fmt(income) + ' and spends'} ${fmt(expenses)} on living costs${bits.length ? ' (' + bits.join(', ') + ')' : ''}${left}.`, {money:net});
   }
   state.lastAutoSaved = 0; state.lastAutoInvested = 0;
   if(state.autoSave > 0 && net > 0 && state.money > 0){
@@ -15528,10 +15543,11 @@ function yearlyFinances(a){
     const unsecured = owed + state.loans.filter(l => ['Personal','Collections','Business'].includes(l.type)).reduce((t, l) => t + l.balance, 0) + (state.creditCard ? state.creditCard.balance : 0);
     const yearlyIncome = Math.max(income, 30000 * econ.cumInflation);
     if(unsecured < yearlyIncome * 1.5){
+      const again = state.loans.some(l => l.type === 'Collections');
       state.money = 0;
       toCollections(owed);
       adjustCredit(-25);
-      pushEntry(a, `${state.name} falls behind on bills, and ${fmt(owed)} goes to collections on a five-year repayment plan.`, {happy:-4});
+      pushEntry(a, again ? `${state.name} falls behind again, and another ${fmt(owed)} is added to the collections plan.` : `${state.name} falls behind on bills, and ${fmt(owed)} goes to collections on a five-year repayment plan.`, {happy:-4});
     }
   }
   if(state.money <= -20000 * econ.cumInflation && !state.bankrupt){
@@ -21752,13 +21768,15 @@ function haggleBills(){
 }
 function cashFlowHtml(){
   const f = state.flow; if(!f || state.age < 16) return '';
+  const hs = state.health && state.health.spentLast;
   const inc = [['Salary', f.salary], ['Spouse', f.spouse], ['Business', f.business], ['Rentals', f.rentals], ['Pension', f.pension], ['Dividends', f.dividends], ['Interest', f.interest], ['Allowance', f.allowance]].filter(r => Math.round(r[1] || 0) !== 0);
   const out = [['Housing', f.housing], ['Food, transport and bills', f.living], ['Kids', f.kids], ['Insurance', f.insurance], ['Loan payments', f.loans]].filter(r => Math.round(r[1] || 0) > 0);
   const ti = inc.reduce((t, r) => t + r[1], 0), to = out.reduce((t, r) => t + r[1], 0);
   const row = (l, v, cls) => `<div class="itop"><span>${l}</span><span class="price ${cls || ''}">${fmt(v)}</span></div>`;
   return '<div class="plabel">Last year\'s money</div><div class="invrow">' + (out.length > 1 ? '<div class="owned" style="margin-bottom:4px">Where it went</div>' + spendBarHtml(out) : '') + inc.map(r => row(r[0], r[1], r[1] < 0 ? 'down' : '')).join('') +
     '<div class="owned" style="margin:2px 0 6px">Coming in: <b>' + fmt(ti) + '</b></div>' + out.map(r => row(r[0], -r[1], 'down')).join('') +
-    `<div class="itop" style="border-top:1px solid var(--line);padding-top:6px"><span><b>${ti - to >= 0 ? 'Left over' : 'Shortfall'}</b></span><span class="price ${ti - to >= 0 ? 'up' : 'down'}"><b>${fmt(ti - to)}</b></span></div></div>`;
+    `<div class="itop" style="border-top:1px solid var(--line);padding-top:6px"><span><b>${ti - to >= 0 ? 'Left over' : 'Shortfall'}</b></span><span class="price ${ti - to >= 0 ? 'up' : 'down'}"><b>${fmt(ti - to)}</b></span></div>` +
+    (hs && hs.age === state.age && hs.amt > 0 ? `<div class="owned" style="margin-top:6px">On top of that, ${fmt(hs.amt)} went on ${hs.what.replace(/^their /, 'your ')}.</div>` : '') + '</div>';
 }
 function netWorthHistHtml(){
   const hs = (state.nwHist || []).filter(x => x.age >= 18);
@@ -22099,19 +22117,17 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2026-11-bugfix', title:'Bug fix update', date:'November 2026', groups:[
-  ['Fixes', [
-    ['🏠', 'Adults whose parents had both died could stay "living with their parents" for the rest of their life without paying rent. Now they move into the family home if they keep it, or rent a place of their own.'],
-    ['🧒', 'People raised in foster care now move out at 18 instead of living rent-free with nobody.'],
-    ['💼', 'Movie stars and other top earners could retire on pensions of millions a year. Pensions now top out at about $82,000 a year in today\'s money, so save and invest if you earn a lot.'],
-    ['✏️', 'Fixed grammar in many lines: diagnoses ("A checkup reveals that…"), "a"/"an" before business names, and places like "the countryside" capitalized mid-sentence.'],
-    ['💵', 'A year where income came out negative read "brings in -$12,000". It now says "takes a $12,000 loss".'],
-  ]],
+const UPDATE_NOTES = {id:'2026-11-polish', title:'Polish update', date:'November 2026', groups:[
   ['Improvements', [
-    ['💎', 'New Luxury lifestyle in the Bank tab, above Lavish, for the very rich.'],
-    ['📒', 'The yearly money line now says what is left over, or how far short you ran. Kids now see their allowance instead of "spends $0 on living costs".'],
-    ['🔁', 'Fewer repeated lines: the flu, teasing about living at home, missed loan payments and life without a car now vary and come less often.'],
-    ['🩺', 'If you skip a checkup the first time, it says "for now" instead of "again".'],
+    ['🔁', 'Fewer repeated lines. Habit and medical spending now gets a line when it changes and every few years after, not every single year. Long runs of missed loan payments and repeat trips to collections are summed up instead of retold.'],
+    ['🏙️', 'City life and exploring now cycle through fresh moments before any repeat.'],
+    ['🏦', 'The Bank\'s "Last year\'s money" panel now shows what went on habits and medical care, even in years it isn\'t in the life story.'],
+    ['📉', 'Housing crashes and booms come a little less often, so property swings feel like events again.'],
+    ['🦷', 'A neglected tooth now tells you a dental cleaning would have caught it, and later ones read differently.'],
+  ]],
+  ['Fixes', [
+    ['📒', 'Years with no income now read "has no income this year" instead of "brings in $0".'],
+    ['✏️', 'A teen summer job could read "a part-time job at a apple pie stand". It now says "the local apple pie stand".'],
   ]],
 ]};
 function whatsNewHtml(){
