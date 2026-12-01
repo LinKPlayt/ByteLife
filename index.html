@@ -4439,21 +4439,21 @@ const CAREERS = {
 for(const t in DEGREE_RULES) for(const i in DEGREE_RULES[t]) Object.assign(CAREERS[t][i], DEGREE_RULES[t][i]);
 
 const ACTIVITIES = [
-  {key:'read', icon:'📚', label:'Read a book', min:6, cost:0, delta:{smarts:4}, text:n=>`${n} loses an afternoon in a good book.`},
-  {key:'play', icon:'🌳', label:'Play outside', min:3, cost:0, delta:{happy:4,health:3}, text:n=>`${n} spends hours playing outside.`},
-  {key:'friends', icon:'🧑‍🤝‍🧑', label:'Hang out with friends', min:8, cost:0, delta:{happy:6}, text:n=>`${n} spends the day out with friends.`},
+  {key:'read', icon:'📚', label:'Read a book', min:6, cost:0, delta:{smarts:4}, does:'reads', habit:'reading', text:n=>`${n} loses an afternoon in a good book.`},
+  {key:'play', icon:'🌳', label:'Play outside', min:3, cost:0, delta:{happy:4,health:3}, does:a => a < 13 ? 'plays outside' : 'gets outdoors', habit:a => a < 13 ? 'playing outside' : 'time outdoors', text:(n, a)=>a < 13 ? `${n} spends hours playing outside.` : `${n} spends a whole afternoon outdoors.`},
+  {key:'friends', icon:'🧑‍🤝‍🧑', label:'Hang out with friends', min:8, cost:0, delta:{happy:6}, does:'sees friends', habit:'time with friends', text:n=>`${n} spends the day out with friends.`},
   {key:'games', icon:'🎮', label:'Play video games', min:6, cost:0, delta:{happy:4,smarts:-1}, text:n=>`${n} disappears into a gaming marathon.`},
-  {key:'sport', icon:'🏀', label:'Play a sport', min:8, cost:0, delta:{health:6,happy:3}, text:n=>`${n} gets a solid game in.`},
-  {key:'volunteer', icon:'🤲', label:'Volunteer', min:14, cost:0, delta:{happy:5,smarts:1}, text:n=>`${n} volunteers for a local cause.`},
+  {key:'sport', icon:'🏀', label:'Play a sport', min:8, cost:0, delta:{health:6,happy:3}, does:'plays sports', habit:'sports', text:n=>`${n} gets a solid game in.`},
+  {key:'volunteer', icon:'🤲', label:'Volunteer', min:14, cost:0, delta:{happy:5,smarts:1}, does:'volunteers', habit:'volunteering', text:n=>`${n} volunteers for a local cause.`},
   {key:'gym', icon:'🏋️', label:'Hit the gym', min:14, cost:40, delta:{health:6,looks:3}, text:n=>`${n} gets a serious workout in.`},
   {key:'clothes', icon:'👕', label:'Buy new clothes', min:13, cost:300, delta:{looks:5,happy:2}, text:n=>`${n} treats themselves to a new wardrobe.`},
   {key:'dinner', icon:'🍽️', label:'Go out to dinner', min:16, cost:80, delta:{happy:4}, text:n=>`${n} enjoys a great meal out.`},
   {key:'doctor', icon:'🩺', label:'Get a checkup', min:1, cost:150, delta:{health:2}, text:n=>`${n} goes in for a full checkup.`},
   {key:'vacation', icon:'🏖️', label:'Take a vacation', min:18, cost:2000, delta:{happy:12,health:2}, text:n=>`${n} escapes on a proper vacation.`},
   {key:'gamble', icon:'🎰', label:'Gamble at the casino', min:21, cost:200, delta:{}, text:n=>`${n} tries their luck at the casino`},
-  {key:'meditate', icon:'🧘', label:'Meditate', min:10, cost:0, delta:{happy:3,health:1}, text:n=>`${n} sits with their thoughts for a while and comes out calmer.`},
+  {key:'meditate', icon:'🧘', label:'Meditate', min:10, cost:0, delta:{happy:3,health:1}, does:'meditates', habit:'meditation', text:n=>`${n} sits with their thoughts for a while and comes out calmer.`},
   {key:'surgery', icon:'💉', label:'Cosmetic surgery', min:18, cost:6000, delta:{}, text:n=>`${n} goes under the knife`},
-  {key:'beach', icon:'🏝️', label:'Spend a day at the beach', min:3, cost:0, delta:{happy:3,health:1}, text:n=>`${n} spends a lazy day at the beach.`},
+  {key:'beach', icon:'🏝️', label:'Spend a day at the beach', min:3, cost:0, delta:{happy:3,health:1}, does:'spends a day at the beach', habit:'beach days', text:n=>`${n} spends a lazy day at the beach.`},
   {key:'movies', icon:'🎬', label:'Go to the movies', min:5, cost:20, delta:{happy:3}, text:n=>`${n} catches a new movie on the big screen.`},
   {key:'museum', icon:'🏛️', label:'Visit a museum', min:6, cost:25, delta:{smarts:2,happy:1}, text:n=>`${n} wanders a museum for an afternoon.`},
   {key:'themepark', icon:'🎢', label:'Go to a theme park', min:6, cost:150, delta:{happy:6}, text:n=>`${n} rides every roller coaster at the theme park.`},
@@ -4461,7 +4461,7 @@ const ACTIVITIES = [
   {key:'concert', icon:'🎤', label:'See a concert', min:12, cost:120, delta:{happy:6}, text:n=>`${n} sings along at a packed concert.`},
   {key:'karaoke', icon:'🎙️', label:'Karaoke night', min:14, cost:30, delta:{happy:4}, text:n=>`${n} belts out a few songs at karaoke night.`},
   {key:'cooking', icon:'🍳', label:'Take a cooking class', min:14, cost:90, delta:{smarts:1,happy:2}, text:n=>`${n} takes a cooking class and learns a few new dishes.`},
-  {key:'worship', icon:'🕊️', label:'Attend a place of worship', min:6, cost:0, delta:{happy:2}, text:n=>`${n} attends a service and feels a sense of community.`},
+  {key:'worship', icon:'🕊️', label:'Attend a place of worship', min:6, cost:0, delta:{happy:2}, does:'goes to services', habit:'services', text:n=>`${n} attends a service and feels a sense of community.`},
   {key:'club', icon:'🪩', label:'Go out dancing at a club', min:21, cost:100, delta:{happy:5,health:-1}, text:n=>`${n} dances until closing time.`},
   {key:'race', icon:'🏃', label:'Run a road race', min:12, cost:40, delta:{health:5,happy:3}, text:n=>`${n} runs a 10K road race.`},
   {key:'escaperoom', icon:'🔐', label:'Do an escape room', min:10, cost:35, delta:{smarts:2,happy:3}, text:n=>`${n} gets locked in an escape room with friends.`},
@@ -12278,9 +12278,9 @@ function petsHtml(){
 
 // ---- interactions ----
 const INTERACTIONS = [
-  {key:"time", label:"Spend time", who:EVERYONE, gain:[6,10], happy:[2,4], texts:["{n} spends quality time with {r}.", "{n} and {r} enjoy an unhurried afternoon together."]},
-  {key:"call", label:"Call", who:EVERYONE, gain:[3,5], happy:[1,2], texts:["{n} calls {r} to catch up.", "{n} and {r} talk for an hour about everything and nothing."]},
-  {key:"gift", label:"Gift", who:EVERYONE, cost:150, gain:[9,14], happy:[2,4], kind:"gift", texts:["{n} gives {r} a thoughtful gift.", "{n} surprises {r} with a gift that is exactly right."]},
+  {key:"time", label:"Spend time", who:EVERYONE, gain:[6,10], happy:[2,4], texts:["{n} spends quality time with {r}.", "{n} and {r} enjoy an unhurried afternoon together.", "{n} and {r} lose track of time together.", "{n} makes time for {r}, and it shows."]},
+  {key:"call", label:"Call", who:EVERYONE, gain:[3,5], happy:[1,2], texts:["{n} calls {r} to catch up.", "{n} and {r} talk for an hour about everything and nothing.", "{n} checks in on {r} with a long phone call.", "{n} calls {r} just to hear their voice."]},
+  {key:"gift", label:"Gift", who:EVERYONE, cost:150, gain:[9,14], happy:[2,4], kind:"gift", texts:["{n} gives {r} a thoughtful gift.", "{n} surprises {r} with a gift that is exactly right.", "{n} picks out something {r} mentioned months ago."]},
   {key:"dinner", label:"Dinner", who:PEER, cost:60, gain:[8,12], happy:[3,5], fun:true, texts:["{n} and {r} share a long dinner.", "{n} takes {r} out to a favorite restaurant."]},
   {key:"trip", label:"Trip", who:["Friend"], cost:700, gain:[12,18], happy:[6,9], minAge:16, adv:true, fun:true, texts:["{n} and {r} take a trip neither will forget.", "{n} and {r} escape for a few days of adventure."]},
   {key:"talk", label:"Heart-to-heart", who:PEER.concat(LOVE), gain:[8,14], happy:[2,4], minClose:35, kind:"talk", texts:["{n} and {r} have a long, honest talk.", "{n} opens up to {r} about what has been weighing on them."]},
@@ -12366,7 +12366,7 @@ function interact(id, key){
     if(Math.random() < 0.7){ gain = rint(12,18); happy = 3; text = n + " makes amends with " + rn + ", and the air finally clears."; }
     else { gain = -2; happy = -2; text = n + " reaches out to " + rn + ", but the hurt runs deeper than one apology."; }
   }
-  if(!text) text = T(pick(ix.texts));
+  if(!text){ const L = state.ixLast = state.ixLast || {}, opts = ix.texts.filter(t => t !== L[key]); text = pick(opts.length ? opts : ix.texts); L[key] = text; text = T(text); }
   if(hasMyTrait('Funny')) gain = Math.round(gain * 1.15);
   if(hasMyTrait('Generous') && ix.kind === 'gift'){ gain = Math.round(gain * 1.25); happy += 1; }
   if(hasMyTrait('Adventurous') && ix.adv) happy += 2;
@@ -12374,6 +12374,29 @@ function interact(id, key){
   if(happy) delta.happy = happy;
   if(smarts) delta.smarts = smarts;
   pushEntry(state.age, text + extra, delta);
+  render();
+}
+// a round of calls to everyone close who hasn't heard from them this year, told as one line
+const CALL_TYPES = ['Mother', 'Father', 'Sibling', 'Child', 'Grandchild', 'Spouse', 'Partner', 'Friend'];
+function callAroundList(){
+  const ix = INTERACTIONS.find(x => x.key === 'call');
+  return state.relationships.filter(r => CALL_TYPES.includes(r.type) && !(r.type === 'Child' && !r.movedOut) && !r.livingTogether && ixState(r, ix).ok);
+}
+function callAround(){
+  const list = callAroundList(); if(list.length < 2) return;
+  const ix = INTERACTIONS.find(x => x.key === 'call'), n = state.name, reached = [], missed = [];
+  list.forEach(r => {
+    state.done['ix_call_' + r.id] = true; state.done['ixn_' + r.id] = (state.done['ixn_' + r.id] || 0) + 1;
+    if(hasTrait(r, 'Flaky') && Math.random() < 0.2){ missed.push(r); return; }
+    let gain = rint(ix.gain[0], ix.gain[1]);
+    if(hasTrait(r, 'Loyal')) gain = Math.round(gain * 1.15);
+    if(hasMyTrait('Funny')) gain = Math.round(gain * 1.15);
+    bump(r, gain); reached.push(r);
+  });
+  const names = reached.length > 5 ? reached.slice(0, 3).map(r => r.name).concat([`${reached.length - 3} others`]) : reached.map(r => r.name);
+  let text = reached.length ? `${n} spends an evening on the phone catching up with ${andList(names)}.` : `${n} calls around, but nobody picks up.`;
+  if(missed.length) text += ` ${andList(missed.map(r => r.name))} ${missed.length > 1 ? "don't" : "doesn't"} call back.`;
+  pushEntry(state.age, text, reached.length ? {happy:Math.min(4, 1 + Math.floor(reached.length / 3))} : {});
   render();
 }
 function spendTime(id){ interact(id, "time"); }
@@ -13152,6 +13175,7 @@ function socialPanelHtml(){
   if(a >= 14 && single) h += '<button onclick="toggleSocMenu(\'date\')">' + (state.socMenu === "date" ? "Close" : "Dating") + "</button>";
   if(a >= 16){ const pc = inflR(300,10); h += '<button onclick="hostParty()" ' + ((state.done.party || state.money + state.savings < pc || !people.some(r => r.type === "Friend" || r.type === "Coworker")) ? "disabled" : "") + '>Host a party (' + fmt(pc) + ")</button>"; }
   if(a >= 25){ const ac = inflR(8000,100); h += '<button onclick="adoptChild()" ' + ((state.done.adopt || state.money + state.savings < ac) ? "disabled" : "") + '>Adopt a child (' + fmt(ac) + ")</button>"; }
+  { const cl = callAroundList(); if(cl.length >= 2) h += '<button onclick="callAround()">Call everyone (' + cl.length + ')</button>'; }
   if(famCount >= 2){ const gc = inflR(200,10); h += '<button onclick="familyGathering()" ' + ((state.done.gathering || state.money + state.savings < gc) ? "disabled" : "") + '>Family gathering (' + fmt(gc) + ")</button>"; }
   h += "</div>";
   if(state.socMenu === "meet"){
@@ -15615,10 +15639,12 @@ function yearlyFinances(a){
     const bits = [];
     if(kidCost) bits.push(fmt(kidCost) + ' on the kids');
     if(studentShort) bits.push(fmt(studentShort) + ' of it borrowed in student loans');
-    const left = studentShort ? '' : net >= 1000 ? ', leaving ' + fmt(net) : net <= -1000 ? ', running ' + fmt(-net) + ' short' : '';
+    // living on savings is not a money problem while the cash, savings and investments on hand cover years more of it
+    const cushioned = !studentShort && net <= -1000 && state.money + state.savings + portfolioValue() + net >= -net * 3;
+    const left = studentShort ? '' : net >= 1000 ? ', leaving ' + fmt(net) : cushioned ? (income < 1 ? ', all of it from savings' : ', drawing ' + fmt(-net) + ' from savings') : net <= -1000 ? ', running ' + fmt(-net) + ' short' : '';
     // A shortfall is always told; otherwise the line comes when life changes (a move, a marriage, a baby, a new lifestyle),
     // when income or costs move a lot, or every five years. The Bank's "Last year's money" shows every year.
-    const short = !!studentShort || net <= -1000, tag = [net >= 1000 ? 'up' : short ? 'short' : 'even', income < 1 ? 'none' : 'in', state.lifestyle, kids, !!spouse, state.movedOut, state.place].join('|');
+    const short = !!studentShort || (net <= -1000 && !cushioned), tag = [net >= 1000 ? 'up' : short ? 'short' : cushioned ? 'draw' : 'even', income < 1 ? 'none' : 'in', state.lifestyle, kids, !!spouse, state.movedOut, state.place].join('|');
     const pm = (state.yearlyLines || {}).money, incMoved = !!pm && pm.inc != null && (income > pm.inc * 1.5 + 1000 || income < pm.inc / 1.5 - 1000);
     const run = short && pm && pm.short && pm.age === a - 1 ? (pm.run || 1) + 1 : short ? 1 : 0;   // shortfalls in a row
     const due = yearlyLineDue('money', a, expenses, tag);
@@ -17311,7 +17337,55 @@ function actFavsHtml(){
 // free activities with no downside that are still open this year
 const freeGoodActs = () => ACTIVITIES.map((x, i) => [x, i]).filter(([x]) => state.age >= x.min && !state.done[x.key] && !actCost(x) && !['doctor', 'gamble', 'surgery'].includes(x.key) &&
   Object.values(x.delta || {}).every(v => v >= 0) && Object.values(x.delta || {}).some(v => v > 0));
-function doFreeActivities(){ const list = freeGoodActs(); if(list.length < 2 || state.crime.prison) return; list.forEach(([x, i]) => doActivity(i)); }
+// other ways each activity can go, so doing the same thing every year doesn't read the same every year
+const ACT_ALTS = {
+  read:[n => `${n} reads a novel cover to cover in one sitting.`, n => `${n} works through a stack of library books.`, n => `${n} gets hooked on a new book series.`],
+  play:[(n, a) => a < 13 ? `${n} builds a fort in the backyard and defends it all afternoon.` : `${n} spends a long afternoon outdoors.`, (n, a) => a < 13 ? `${n} stays outside until the streetlights come on.` : `${n} gets out of the house and into the fresh air.`],
+  friends:[n => `${n} and their friends spend the whole day together.`, n => `${n} catches up with friends over a long afternoon.`],
+  sport:[n => `${n} plays a pickup game at the park until it gets dark.`, n => `${n} joins a game and plays harder than anyone.`],
+  volunteer:[n => `${n} spends a weekend helping at a food bank.`, n => `${n} helps clean up a local park.`, n => `${n} reads to kids at the library.`],
+  gym:[n => `${n} lifts heavier than ever at the gym.`, n => `${n} grinds through a tough workout.`],
+  clothes:[n => `${n} picks out a few new outfits.`, n => `${n} refreshes their wardrobe for the season.`],
+  dinner:[n => `${n} tries a new restaurant across town.`, n => `${n} has a long, lazy dinner out.`],
+  vacation:[n => `${n} spends a week somewhere new and comes back rested.`, n => `${n} takes a proper week off, far from home.`],
+  meditate:[n => `${n} takes quiet time every morning and feels steadier for it.`, n => `${n} sits in silence for a while and lets the noise settle.`],
+  beach:[n => `${n} spends a sunny day by the water.`, n => `${n} digs their toes into the sand for an afternoon.`],
+  movies:[n => `${n} sees the big release of the summer.`, n => `${n} catches a late showing.`],
+  museum:[n => `${n} spends an afternoon at a new exhibit.`, n => `${n} gets lost in a museum's back galleries.`],
+  themepark:[n => `${n} spends a long day at the theme park and rides everything twice.`],
+  camping:[n => `${n} pitches a tent by a lake for the weekend.`, n => `${n} spends a weekend in the woods, far from any signal.`],
+  concert:[n => `${n} sees a favorite band live.`, n => `${n} catches a show at a small club.`],
+  karaoke:[n => `${n} takes the mic at karaoke night.`],
+  cooking:[n => `${n} takes a cooking class and masters a tricky dish.`],
+  worship:[n => `${n} attends a service and stays for the potluck afterward.`, n => `${n} goes to services and catches up with familiar faces.`],
+  club:[n => `${n} dances the night away.`],
+};
+function actText(x){
+  const n = state.name, opts = [x.text].concat(ACT_ALTS[x.key] || []).map(f => f(n, state.age)).filter(Boolean);
+  const last = (state.actLastText = state.actLastText || {})[x.key], pool = opts.length > 1 ? opts.filter(t => t !== last) : opts;
+  const got = pick(pool); state.actLastText[x.key] = got; return got;
+}
+let actBatch = null;              // while doing all the free activities at once, they are gathered into one line
+function doFreeActivities(){
+  const list = freeGoodActs(); if(list.length < 2 || state.crime.prison) return;
+  let got;
+  actBatch = [];
+  try{ list.forEach(([x, i]) => doActivity(i)); } finally{ got = actBatch; actBatch = null; }
+  if(!got.length) return;
+  const sum = {}; got.forEach(g => { for(const k in g.delta) sum[k] = (sum[k] || 0) + g.delta[k]; });
+  const say = (v, fb) => typeof v === 'function' ? v(state.age) : v || fb, cap = t => t.replace(/^./, c => c.toUpperCase());
+  // habits are told when they form (three years running) and at round milestones, not every year
+  const formed = got.filter(g => g.cur === 3).map(g => say(g.x.habit, g.x.key)), kept = {};
+  got.filter(g => g.cur >= 10 && g.cur % 10 === 0).forEach(g => (kept[g.cur] = kept[g.cur] || []).push(say(g.x.habit, g.x.key)));
+  const openers = ['fills their free time', 'spends their free time well this year', 'makes the most of their free time'];
+  const op = pick(openers.filter(o => o !== state.actLastText.__free)); state.actLastText.__free = op;
+  let text = `${state.name} ${op}: ${andList(got.map(g => say(g.x.does, g.x.label.toLowerCase())))}.`;
+  if(formed.length) text += ` ${cap(andList(formed))} ${formed.length > 1 ? 'have become yearly habits' : 'has become a yearly habit'}.`;
+  for(const n in kept) text += ` ${cap(andList(kept[n]))}: ${n} years without missing one.`;
+  got.forEach(g => g.extra.forEach(e => text += ' ' + e));
+  pushEntry(state.age, text, sum);
+  render();
+}
 function doActivity(i){
   const x = ACTIVITIES[i];
   if(x.key === 'doctor') return doCheckup();
@@ -17319,7 +17393,8 @@ function doActivity(i){
   state.done[x.key] = true;
   if(actCost(x) > 0) freezeSpend();
   (state.actCount = state.actCount || {})[x.key] = (state.actCount[x.key] || 0) + 1;
-  let delta = Object.assign({}, x.delta), text = x.text(state.name);
+  let delta = Object.assign({}, x.delta), text = actText(x);
+  const extra = [];                // side events, kept apart so a combined line can tell them too
   if(x.key === 'gamble'){
     if(Math.random() < 0.45){ delta = {money:inflR(400,10), happy:6}; text += ' and walks out a winner.'; }
     else { delta = {money:-inflR(200,10), happy:-4}; text += ' and loses it all.'; }
@@ -17349,13 +17424,13 @@ function doActivity(i){
   if(x.key === 'karaoke' && hasMyTrait('Funny')){ delta.happy = (delta.happy || 0) + 2; text = text.replace(/\.$/, ' and has the whole bar laughing.'); }
   if(x.key === 'cooking'){ bumpHobby('cooking', 4); if(Math.random() < 0.3 && H().habits.diet === 'junk'){ H().habits.diet = 'normal'; text = text.replace(/\.$/, ' and gives up junk food.'); } }
   if((x.key === 'concert' || x.key === 'worship') && Math.random() < 0.25 && state.relationships.length < 60){
-    const f = newRel('Friend', {age:Math.max(6, state.age + rint(-6, 6)), closeness:rint(30, 45), origin:x.key === 'concert' ? 'at a concert' : 'at a place of worship'}); text = text.replace(/\.$/, '') + ', and meets ' + f.name + '.';
+    const f = newRel('Friend', {age:Math.max(6, state.age + rint(-6, 6)), closeness:rint(30, 45), origin:x.key === 'concert' ? 'at a concert' : 'at a place of worship'}); if(actBatch) extra.push(`${x.key === 'concert' ? 'At the concert' : 'At a service'}, ${state.name} meets ${f.name}.`); else text = text.replace(/\.$/, '') + ', and meets ' + f.name + '.';
   }
   if(x.key === 'club' && !hasRel('Partner', 'Spouse') && Math.random() < 0.15 && state.relationships.length < 60){
     const r = newRel('Partner', {age:Math.max(21, state.age + rint(-4, 4)), closeness:rint(40, 55), origin:'at a club'}); text = text.replace(/\.$/, '') + ', and goes home with a number. ' + r.name + ' calls the next day.'; delta.happy = (delta.happy || 0) + 3;
   }
   if(x.key === 'volunteer' && Math.random() < 0.3 && state.relationships.length < 60){
-    const f = newRel('Friend', {closeness: rint(30, 45), origin:'volunteering'}); text += ' One of them, ' + f.name + ', becomes a friend.';
+    const f = newRel('Friend', {closeness: rint(30, 45), origin:'volunteering'}); if(actBatch) extra.push(`One of the other volunteers, ${f.name}, becomes a friend.`); else text += ' One of the other volunteers, ' + f.name + ', becomes a friend.';
   }
   // doing the same thing year after year becomes a habit: from three years running it does a little more
   const sk = (state.actStreak = state.actStreak || {}), cur = sk[x.key] && sk[x.key].last === state.age - 1 ? sk[x.key].n + 1 : 1;
@@ -17363,8 +17438,9 @@ function doActivity(i){
   if(cur >= 3 && !['gamble', 'surgery'].includes(x.key)){
     const bonus = cur >= 5 ? 2 : 1;
     ['happy', 'health', 'smarts', 'looks'].forEach(k => { if((delta[k] || 0) > 0) delta[k] += bonus; });
-    text = text.replace(/\.$/, '') + ` (${cur} years running).`;
+    if(!actBatch) text = text.replace(/\.$/, '') + ` (${cur} years running).`;
   }
+  if(actBatch){ actBatch.push({x, delta, cur, extra}); return; }
   pushEntry(state.age, text, delta);
   render();
 }
@@ -22305,9 +22381,14 @@ const UPDATE_NOTES = {id:'2026-12-health-family', title:'Health and family updat
     ['🔁', 'Dividends, pet care costs and allowance get a line the first time, when they change a lot, and every few years after, instead of every single year. The money still arrives or leaves each year.'],
     ['🐾', 'The Bank\'s "Last year\'s money" panel now shows what went on pets.'],
     ['🚑', 'Emergencies are more specific: a burst pipe, a blown transmission, a night in the hospital, an out-of-town funeral, and more.'],
+    ['🌳', '"Do all free activities" now tells the year in one line instead of up to eight. New habits are noted when they form, and long-running ones at each ten-year mark. Friends made along the way are still mentioned.'],
+    ['📚', 'Activities have more ways to go, so reading or going to the gym every year doesn\'t read the same every year. Grown-ups no longer "play outside"; they get outdoors.'],
+    ['📞', 'A new "Call everyone" button in Relationships catches up with all your family and friends in one go, as one line in the story.'],
+    ['💬', 'Spending time, calling and giving gifts have more wording, and the same line no longer comes twice in a row.'],
   ]],
   ['Fixes', [
     ['✏️', 'The first odd job is now "Lawn Care Helper", so lines like "laid off from their job as…" read naturally.'],
+    ['🏦', 'Living off a big nest egg (in retirement, say) is no longer called "another tight year" every year. The story says the money is coming from savings and only warns once it starts running low.'],
     ['🦠', 'A pandemic that tips the economy into recession now says so, so the later "climbs out of recession" line makes sense.'],
     ['🏙️', 'A city\'s little everyday moments no longer repeat over the years; exploring the city can still turn them up.'],
     ['🎉', 'Business anniversaries are told at the big milestones (5, 10, 20, 25 years and so on) with their own wording, instead of the same line every five years.'],
