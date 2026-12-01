@@ -1591,6 +1591,7 @@ function ensureCash(amount){
 function coverOverdraft(){ if(state.money < 0) ensureCash(0); }
 
 function pushEntry(age, text, delta){
+  if(typeof text === 'string') text = text.replace(/D\.C\.\.(?!\.)/g, 'D.C.');     // a sentence that ends on "Washington, D.C." keeps one period
   const applied = applyDelta(delta);
   const entry = {age, text, dtext: deltaText(applied)};
   try{ const mk = momentFor(text); entry.moment = mk; if(mk) state.moments = (state.moments || []).concat([{k:mk, age}]).slice(-60); } catch(e){}
@@ -4118,7 +4119,7 @@ function ageUpYear(){
   if(state.crime.prison){ prisonYear(a); goalsYear(a); capsuleYear(a); render(); return; }
   const schoolPrompted = schoolYear(a);
   parentsGoneYear(a);
-  const prompted = healthYear(a, !schoolPrompted) || schoolPrompted || homeYear(a) || justiceYear(a) || crossroadsYear(a);   // a crossroads takes the year's main decision
+  const prompted = healthYear(a, !schoolPrompted) || schoolPrompted || homeYear(a) || justiceYear(a) || hardTimesYear(a) || crossroadsYear(a);   // a crossroads takes the year's main decision
   yearlyFinances(a);
   workYear(a);
   jobHistYear(a);
@@ -4504,7 +4505,7 @@ const CRYPTO = [
   {key:'BYTE', name:'ByteCoin', base:4200, drift:0.15, vol:0.55},
   {key:'LUMN', name:'Lumen Chain', base:180, drift:0.12, vol:0.70},
   {key:'DOGX', name:'DogeX', base:0.08, drift:0.02, vol:0.95},
-  {key:'STBL', name:'StableUnit', base:1.00, drift:0.005, vol:0.03},
+  {key:'STBL', name:'StableUnit', base:1.00, drift:0.005, vol:0.03, peg:true},
   {key:'NEBX', name:'NebulaX', base:25, drift:0.10, vol:0.60},
   {key:'QNTM', name:'QuantumLedger', base:3.5, drift:0.20, vol:1.10},
   {key:'ASHC', name:'AshCoin', base:0.002, drift:-0.02, vol:1.30},
@@ -4566,6 +4567,7 @@ function updateMarket(a){
   ALL_INSTR.forEach(x => {
     const m = state.market[x.key];
     m.prev = m.price;
+    if(x.peg){ m.price = Math.round((1 + (Math.random() - 0.5) * 0.008) * 10000) / 10000; return; }   // a stablecoin holds its dollar peg through booms and crashes
     const noise = (Math.random()+Math.random()+Math.random()-1.5) / 1.5; // roughly -1..1, centered
     const marketMove = x.hedge ? -bias * 0.35 : bias;                    // gold and bonds hold up when stocks crash
     const wf = wfx(), worldMove = (x.hedge ? -wf.market * 0.5 : wf.market) + (wf.sectors[x.sector] || 0) + wf.inflation * 0.8 + (x.type === 'stock' && !x.hedge ? 0.03 : 0);   // prices of real businesses rise with inflation; stocks pay a premium for living through bad times
@@ -5580,13 +5582,13 @@ function jobPlaceHtml(){
   if(j && !notCareer(j)){
     const score = x => placeHire(j.track, x) + (placePay(j.track, x) - 1) * 40;
     const best = PLACES.slice().sort((x, y) => score(y) - score(x)).slice(0, 3).map(x => placeName(x.key));
-    lines.push(`Best places for ${j.track.toLowerCase()}: ${andList(best)}.`);
+    lines.push(`Best places for ${j.track.toLowerCase()}: ${andList(best)}.`.replace(/D\.C\.\.$/, 'D.C.'));
   }
   return `<div class="fnote">${lines.join(' ')}</div>`;
 }
 function placeLifeText(){
   const L = placesLived().filter((k, i, a) => a.indexOf(k) === i).map(placeName);
-  return (L.length > 1 ? ` Home was ${L[0]}, then ${andList(L.slice(1))}.` : ` They spent their life in ${L[0]}.`) + (state.honoredAge != null ? ` ${placeTitle(state.homeTown)} honored them at ${state.honoredAge}.` : '');
+  return ((L.length > 1 ? ` Home was ${L[0]}, then ${andList(L.slice(1))}.` : ` They spent their life in ${L[0]}.`) + (state.honoredAge != null ? ` ${placeTitle(state.homeTown)} honored them at ${state.honoredAge}.` : '')).replace(/D\.C\.\.(?!\.)/g, 'D.C.');
 }
 // ---- Places, part three: job offers from other cities, a spouse's offer, long distance, and hometown honors ----
 const placeScore = (track, p) => placeHire(track, p) + (placePay(track, p) - 1) * 40;
@@ -14642,6 +14644,11 @@ function loansYear(a){
       const part = Math.max(0, Math.floor(Math.max(0, state.money) + state.savings));   // pay what there is; the rest is missed
       if(part > 0){ ensureCash(part); state.money -= part; if(state.flow) state.flow.loans += part; }
       l.balance = Math.max(0, l.balance + interest - part);
+      // a debt with nothing to repossess that comes due unpaid goes onto a new five-year plan, instead of the whole balance being demanded every year
+      if(l.yearsLeft <= 1 && !l.assetId && l.balance > 1){
+        l.yearsLeft = 5;
+        pushEntry(a, `${state.name} can't pay off the rest of their ${LOAN_WORDS[l.type] || l.type.toLowerCase() + ' loan'}, so the lender puts the ${fmt(l.balance)} left on a new five-year payment plan.`, {happy:-2});
+      }
       // past due: the whole balance is owed; otherwise the payment is reset so the loan still clears on time
       l.yearlyPayment = l.yearsLeft <= 1 ? Math.round(l.balance * (1 + l.apr)) : Math.round(loanPay(l.balance, l.apr, l.yearsLeft));
       missed = true;
@@ -14658,6 +14665,7 @@ function loansYear(a){
     if(run <= 3 || run % 5 === 0) pushEntry(a, run === 1 ? `${state.name} misses a loan payment this year — credit takes a hit.` : run === 2 ? `${state.name} misses loan payments again. Late fees pile on and credit sinks further.` : `${state.name} has now missed loan payments ${run} years in a row.`, {});
   }
 }
+const LOAN_WORDS = {Collections:'collections debt', Personal:'personal loan', Student:'student loans', Business:'business loan', Builder:'credit-builder loan'};
 function toCollections(amt){
   const prev = state.loans.find(y => y.type === 'Collections');
   if(prev){ prev.balance += amt; prev.principal += amt; prev.yearsLeft = 5; prev.yearlyPayment = Math.round(loanPay(prev.balance, prev.apr, 5)); }
@@ -15556,8 +15564,11 @@ function yearlyFinances(a){
     state.money = 0;
     adjustCredit(-130);
     state.bankrupt = true; state.bankruptUntilAge = a + 4; state.bankruptcies++;
-    pushEntry(a, `${state.name}'s debts spiral out of control, forcing bankruptcy. Credit is wrecked for years.`, {happy:-15});
+    pushEntry(a, `${state.name}'s debts spiral out of control, forcing bankruptcy. Credit is wrecked for years.${bankruptcyBudget()}`, {happy:-15});
   }
+  // years in a row of spending more than comes in, with nothing left to fall back on
+  const cushion = state.money + state.savings + portfolioValue();
+  state.shortRun = a >= 18 && !jailed && net < 0 && cushion < -net ? (state.shortRun || 0) + 1 : 0;
 }
 
 // ---------- Social media: platforms, content, trends, offers, drama ----------
@@ -19386,13 +19397,51 @@ function threadJob(track, rank){
   return state.job;
 }
 // the core of bankruptcy, shared with the button in the Bank tab
+// Years of coming up short with nothing to fall back on bring a hard choice, instead of a bankruptcy every few years.
+const HARD_TRACKS = ['Retail', 'Culinary', 'Trades', 'Business'];
+function hardTimesJob(){
+  const j = state.job;
+  if(milActive() || inOffice() || state.age > 66) return null;
+  let best = null;
+  HARD_TRACKS.forEach(t => {
+    if(!CAREERS[t] || (j && j.track === t) || !trackOpen(t) || recordBlocks(t)) return;
+    const rank = 0;                                   // a fallback job, not a career move: always the entry rung
+    if(rankGap(CAREERS[t][rank], t)) return;
+    const pay = startingSalary(t, rank);
+    if(!best || pay > best.pay) best = {track:t, rank, pay};
+  });
+  return best && best.pay > (j ? j.salary * 1.15 : 0) ? best : null;
+}
+function hardTimesYear(a){
+  if(a < 18 || a > 66 || state.crime.prison || ED().program || (state.shortRun || 0) < 2) return false;
+  if(state.hardAge != null && a - state.hardAge < 6) return false;
+  const n = state.name, owns = state.assets.some(x => x.category === 'Homes' && !x.rental);
+  const opts = [];
+  if(state.movedOut && parentsHome() && !owns && !hasRel('Spouse')) opts.push({label:'Move back in with family', run:() => moveBackHome(true)});
+  const job = hardTimesJob();
+  if(job) opts.push({label:`Take a steady job as ${aan(CAREERS[job.track][job.rank].title)} (${fmt(job.pay)} a year)`, run:() => {
+    const had = state.job && state.job.title, t = threadJob(job.track, job.rank);
+    pushEntry(state.age, `${had ? n + ' leaves their job as ' + aan(had) + ' and' : n} takes a steady job as ${aan(t.title)}, starting at ${fmt(t.salary)}.`, {happy:-1});
+  }});
+  if(state.lifestyle !== 'frugal') opts.push({label:'Cut back to a frugal budget', run:() => { state.lifestyle = 'frugal'; pushEntry(state.age, `${n} cuts back hard: cheaper rent, cooking at home, and no treats.`, {happy:-2}); }});
+  if(!opts.length) return false;
+  state.hardAge = a;
+  opts.push({label:'Keep going and hope it turns around', run:() => pushEntry(state.age, `${n} keeps going as they are and hopes next year is better.`, {happy:-1})});
+  return presentCustom(`${n} has spent more than they earned ${state.shortRun} years in a row and has nothing left to fall back on. Something has to change.`, opts) !== false;
+}
+// after a bankruptcy there is no room for anything but a strict budget
+function bankruptcyBudget(){
+  if(state.lifestyle === 'frugal') return '';
+  state.lifestyle = 'frugal';
+  return ` ${state.name} has to get by on a frugal budget for now.`;
+}
 function declareBankruptcy(){
   state.creditCard = null;
   state.loans = state.loans.filter(l => l.type === 'Mortgage' || l.type === 'Car' || l.type === 'Student');
   state.money = Math.max(0, state.money);
   adjustCredit(-130);
   state.bankrupt = true; state.bankruptUntilAge = state.age + 4; state.bankruptcies++;
-  pushEntry(state.age, `${state.name} files for bankruptcy. Unsecured debts are discharged, but their credit is wrecked.`, {happy:-15});
+  pushEntry(state.age, `${state.name} files for bankruptcy. Unsecured debts are discharged, but their credit is wrecked.${bankruptcyBudget()}`, {happy:-15});
 }
 const unsecuredDebt = () => state.loans.filter(l => ['Personal', 'Collections', 'Business'].includes(l.type)).reduce((t, l) => t + l.balance, 0) + (state.creditCard ? state.creditCard.balance : 0) + Math.max(0, -state.money);
 const debtLoan = (amt, apr) => takeLoan('Personal', Math.round(amt), 5, apr || 0.14);
@@ -21505,6 +21554,27 @@ function marketAfterYear(a){
       news.push({text: x.name + ' announces a 10-for-1 stock split', up: true, key: x.key});
       if(state.portfolio[x.key]) pushEntry(a, `${x.name} splits its stock 10-for-1. ${state.name} now holds ten times as many shares at a tenth of the price.`, {});
     }
+    // a share that sinks under a dollar gets a reverse split, so the value held is the same but the price reads normally
+    if(x.type === 'stock' && m.price < 1){
+      const k = Math.pow(10, Math.ceil(Math.log10(1 / m.price))), held = state.portfolio[x.key];
+      m.price *= k; m.prev *= k; m.hist = m.hist.map(v => v * k);
+      if(held) state.portfolio[x.key] = held / k;
+      state.orders.forEach(o => { if(o.key === x.key){ o.trigger *= k; if(o.units) o.units /= k; } });
+      news.push({text: `${x.name} does a 1-for-${k.toLocaleString()} reverse split to stay listed`, up: false, key: x.key});
+      if(held) pushEntry(a, `${x.name} does a 1-for-${k.toLocaleString()} reverse split. ${state.name} holds fewer shares at a higher price, worth the same as before.`, {});
+    }
+    // a coin that loses almost everything shuts down; whatever is left of it is gone, and a new team relaunches it
+    if(x.type === 'crypto' && !x.peg && x.base >= 0.05 && m.price < x.base * 0.002){
+      const held = state.portfolio[x.key] || 0;
+      if(held > 0){
+        state.realized -= state.basis[x.key] || 0;
+        delete state.portfolio[x.key]; delete state.basis[x.key];
+        pushEntry(a, `${x.name} collapses and shuts down. ${state.name}'s coins are now worthless.`, {happy:-3});
+      }
+      state.orders = state.orders.filter(o => o.key !== x.key);
+      m.price = m.prev = x.base; m.hist = [x.base];
+      news.push({text: `${x.name} collapses, and a new team relaunches it from scratch`, up: false, key: x.key});
+    }
   });
   state.marketNews = news;
 }
@@ -22117,17 +22187,19 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2026-11-polish', title:'Polish update', date:'November 2026', groups:[
+const UPDATE_NOTES = {id:'2026-12-safety-net', title:'Safety net update', date:'December 2026', groups:[
+  ['New', [
+    ['🧭', 'Hard times now have a way out. After two years in a row of spending more than you earn with nothing left to fall back on, you get a choice: move back in with family, take a steadier entry-level job, cut back to a frugal budget, or keep going.'],
+    ['🗓️', 'An overdue loan that isn\'t tied to a home or car, like a student loan or collections debt, no longer demands the whole balance every year. The lender puts what is left on a new five-year payment plan you can actually keep up with.'],
+  ]],
   ['Improvements', [
-    ['🔁', 'Fewer repeated lines. Habit and medical spending now gets a line when it changes and every few years after, not every single year. Long runs of missed loan payments and repeat trips to collections are summed up instead of retold.'],
-    ['🏙️', 'City life and exploring now cycle through fresh moments before any repeat.'],
-    ['🏦', 'The Bank\'s "Last year\'s money" panel now shows what went on habits and medical care, even in years it isn\'t in the life story.'],
-    ['📉', 'Housing crashes and booms come a little less often, so property swings feel like events again.'],
-    ['🦷', 'A neglected tooth now tells you a dental cleaning would have caught it, and later ones read differently.'],
+    ['🪙', 'StableUnit now holds at $1, the way a stablecoin should.'],
+    ['📉', 'A stock that sinks below $1 does a reverse split, so its price reads normally and what you hold is worth the same.'],
+    ['💥', 'A coin that loses almost all its value now collapses and is relaunched from scratch, instead of trading for a tiny fraction of a cent forever.'],
+    ['🧾', 'After bankruptcy, you get by on a frugal budget for a while, so the same debts don\'t pile right back up.'],
   ]],
   ['Fixes', [
-    ['📒', 'Years with no income now read "has no income this year" instead of "brings in $0".'],
-    ['✏️', 'A teen summer job could read "a part-time job at a apple pie stand". It now says "the local apple pie stand".'],
+    ['✏️', 'Lines ending in "Washington, D.C." no longer show a doubled period.'],
   ]],
 ]};
 function whatsNewHtml(){
