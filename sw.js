@@ -1,5 +1,5 @@
 // Bump this when you update the game so players get the new version.
-const CACHE = "bytelife-v128";
+const CACHE = "bytelife-v129";
 const SHELL = [
   "./",
   "./index.html",

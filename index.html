@@ -4143,7 +4143,11 @@ function ageUpYear(){
   const vehPrompted = vehiclesYear(a, !(prompted || relPrompted || legalPrompted || bizPrompted || propPrompted));
   const famePrompted = fameYear(a, !(prompted || relPrompted || legalPrompted || bizPrompted || propPrompted || vehPrompted));
   const pets = petsYear(a, !(prompted || relPrompted || legalPrompted || bizPrompted || propPrompted || vehPrompted || famePrompted));
-  if(pets.cost && state.movedOut) pushEntry(a, `${state.name} spends ${fmt(pets.cost)} on food and care for ${myPets().length > 1 ? 'the pets' : myPets().length ? myPets()[0].name : 'their pet'}.`, {money:-pets.cost});
+  if(pets.cost && state.movedOut){
+    if(state.flow) state.flow.pets = pets.cost;
+    if(yearlyLineDue('pets', a, pets.cost, myPets().map(p => p.id).sort().join('|'))) pushEntry(a, `${state.name} spends ${fmt(pets.cost)} on food and care for ${myPets().length > 1 ? 'the pets' : myPets().length ? myPets()[0].name : 'their pet'}.`, {money:-pets.cost});
+    else applyDelta({money:-pets.cost});
+  }
   hobbiesYear(a);
   licenseYear(a);
   goalsYear(a);
@@ -4265,9 +4269,9 @@ function rankGap(rank, track){
 // promo = base yearly chance of climbing to the next rank once requirements are met; top rank has promo:0
 const CAREERS = {
   'Odd Jobs': [
-    {title:'Lawn Mowing Gig', minAge:12, edu:'None', minSmarts:0, salary:600, hours:6, stress:5, promo:0.3},
+    {title:'Lawn Care Helper', minAge:12, edu:'None', minSmarts:0, salary:600, hours:6, stress:5, promo:0.3},
     {title:'Babysitter', minAge:13, edu:'None', minSmarts:0, salary:1000, hours:8, stress:10, promo:0.25},
-    {title:'Paper Route Carrier', minAge:14, edu:'None', minSmarts:0, salary:1800, hours:8, stress:10, promo:0.2},
+    {title:'Paper Route Carrier', minAge:14, edu:'None', minSmarts:0, salary:1800, hours:8, stress:10, promo:0},
   ],
   Retail: [
     {title:'Cashier', minAge:16, edu:'None', minSmarts:0, salary:24000, hours:30, stress:20, promo:0.2},
@@ -4614,6 +4618,13 @@ function moneyMarksYear(a){
   state.moneyMark = m[0];
   pushEntry(a, `${state.name}'s cash, savings and investments pass ${m[1]} in today's money for the first time.`, {happy:m[2]});
 }
+// a money line that comes every year is told the first time, when the amount or what it is for changes a lot, and every few years after
+function yearlyLineDue(key, a, amt, tag, gap){
+  const g = state.yearlyLines || (state.yearlyLines = {}), p = g[key];
+  const due = !p || p.tag !== tag || p.age > a || a - p.age >= (gap || 5) || amt > p.amt * 1.5 || amt < p.amt / 1.5;
+  if(due) g[key] = {age:a, amt, tag};
+  return due;
+}
 function payDividends(a){
   let total = 0;
   STOCKS.forEach(x => {
@@ -4633,8 +4644,9 @@ function payDividends(a){
     if(costs > 0 && passive >= costs){ state.fiAt = a; pushEntry(a, `${state.name}'s investments now bring in more than it costs to live: ${fmt(passive)} a year against ${fmt(costs)}. Work has become a choice.`, {happy:8}); }
   }
   if(total <= 0) return;
-  if(state.drip){ if(total >= 5) pushEntry(a, `${state.name}'s ${fmt(total)} in dividends is reinvested automatically.`, {}); return; }
-  if(total >= 5) pushEntry(a, `${state.name} collects ${fmt(total)} in dividends from their portfolio.`, {money: total});
+  const tell = total >= 5 && yearlyLineDue('div', a, total, state.drip ? 'drip' : 'cash');
+  if(state.drip){ if(tell) pushEntry(a, `${state.name}'s ${fmt(total)} in dividends is reinvested automatically.`, {}); return; }
+  if(tell) pushEntry(a, `${state.name} collects ${fmt(total)} in dividends from their portfolio.`, {money: total});
   else applyDelta({money: total});
 }
 
@@ -12508,7 +12520,11 @@ function relJobYear(r, a){
   j.years++;
   if(next && r.age >= next.minAge && (!(TRACK_INFO[j.track] || {}).maxAge || r.age < TRACK_INFO[j.track].maxAge) && EDU_RANK[r.edu || "High School"] >= EDU_RANK[next.edu] && Math.random() < 0.12 + (hasTrait(r, "Ambitious") ? 0.08 : 0)){
     j.rank++;
-    if(r.closeness >= 55) pushEntry(a, `${r.name} calls ${state.name} to share big news: a promotion to ${next.title}.`, {happy:2});
+    // with several grown kids climbing at once, a call is told every few years at most, so promotions don't crowd the story
+    if(r.closeness >= 55 && (state.relNewsAge == null || state.relNewsAge > a || a - state.relNewsAge >= 3)){
+      state.relNewsAge = a;
+      pushEntry(a, `${r.name} calls ${state.name} to share big news: a promotion to ${next.title}.`, {happy:2});
+    }
   }
 }
 // someone close asks for money; a loan may come back later
@@ -12573,7 +12589,10 @@ function childYear(r, a, moments){
     const g = newRel("Grandchild", {age:0, closeness: Math.round(40 + r.closeness / 4), origin: r.name + "'s child"});
     g.parentId = r.id;
     const first = grandkidsOf(r).length === 1, nanny = inflR(1000, 50);
-    pushEntry(a, `${r.name} and ${r.spouse.name} welcome ${first ? "a baby" : "another child"}, ${g.name}.${first ? " " + n + " is a grandparent!" : ""}`, {happy:8});
+    // "is a grandparent!" belongs to the very first grandchild only; after that, the count
+    const allGk = state.relationships.filter(x => x.type === "Grandchild").length, firstEver = state.grandparentAge == null && allGk === 1;
+    if(state.grandparentAge == null) state.grandparentAge = a;
+    pushEntry(a, `${r.name} and ${r.spouse.name} welcome ${first ? "a baby" : "another child"}, ${g.name}.${firstEver ? " " + n + " is a grandparent!" : allGk > 1 ? " " + n + " now has " + allGk + " grandchildren." : ""}`, {happy:8});
     const opts = [{label:"Help out every week", run:() => { bump(r, 10); bump(g, 15); pushEntry(state.age, `${n} helps with baby ${g.name} every week.`, {happy:4, health:-1}); }}];
     if(canPay(nanny)) opts.push({label:`Send money for help (${fmt(nanny)})`, run:() => { pay(nanny); bump(r, 6); bump(g, 4); pushEntry(state.age, `${n} sends ${r.name} money for help with the baby.`, {happy:1}); }});
     opts.push({label:"Keep your distance", run:() => { bump(r, -8); bump(g, -5); pushEntry(state.age, `${n} keeps their distance from the new baby.`, {}); }});
@@ -13266,9 +13285,23 @@ function checkup(silent){
   if(!silent && !found.length) pushEntry(state.age, `${state.name}'s checkup comes back clear.`, {happy:1});
   return found;
 }
+// a young child doesn't get a say about treatment: the parents who pay for it get it done
+const parentsDecideCare = () => parentsPayMedical() && state.age < 13;
+function parentsTreat(c){
+  if(!c || !c.known || c.treated || !parentsDecideCare()) return false;
+  const d = CONDITIONS[c.key];
+  if(d.kind === 'cancer'){
+    const cure = t => t.cure[t.stages.indexOf(c.stage)], t = CANCER_TREATMENTS.filter(x => x.stages.includes(c.stage)).sort((x, y) => cure(y) - cure(x))[0];
+    if(!t || state.done.cancerTx) return false;
+    cancerTreat(c.key, t.key); return true;
+  }
+  if(!d.treat) return false;
+  startTreatment(c.key); return true;
+}
 // a decision about treating something newly found
 function treatmentPrompt(c){
   const d = CONDITIONS[c.key], n = state.name;
+  if(parentsTreat(c)) return false;
   if(d.kind === 'cancer') return cancerPrompt(c);
   if(!d.treat) return false;
   const cost = medCost(d.cost);
@@ -13279,6 +13312,7 @@ function treatmentPrompt(c){
   return true;
 }
 function cancerPrompt(c){
+  if(parentsTreat(c)) return false;
   const n = state.name, opts = CANCER_TREATMENTS.filter(t => t.stages.includes(c.stage)).map(t => {
     const cost = medCost(t.cost);
     return canPay(cost) ? {label:`${t.label} (${medTxt(cost)}), about ${Math.round(Math.min(0.97, t.cure[t.stages.indexOf(c.stage)] + state.world.medTech) * 100)}% chance of remission`, run:() => cancerTreat(c.key, t.key)} : null;
@@ -13412,6 +13446,8 @@ function healthYear(a, canPrompt){
       }
     }
   }
+  // whatever a young child has been diagnosed with, their parents get treated, even in a year with another decision
+  if(parentsDecideCare()) H().conditions.slice().forEach(c => parentsTreat(c));
   // teeth left alone for years eventually complain
   const ld = H().lastDentist;
   if(a >= 18 && !state.crime.prison && (ld == null ? a >= 22 : a - ld >= 5) && Math.random() < 0.06){
@@ -15337,8 +15373,15 @@ function emergencyYear(a){
   if(sev === 'car' && state.insurance.auto && roadVehicles().length) covered = 0.8;
   if(sev === 'home' && state.insurance.home && state.assets.some(x => x.category === 'Homes')) covered = 0.8;
   const out = Math.round(cost * (1 - covered)), fund = fundMonths() >= 3;
-  const msgs = {medical:'a medical emergency', car:'a car breakdown', home:'a home repair emergency', family:'a family emergency'};
-  pushEntry(a, `${state.name} deals with ${msgs[sev]}${covered > 0 ? ', largely covered by insurance' : ''}, costing ${fmt(out)}.${fund ? ' Their emergency fund absorbs it without much worry.' : ''}`, {money:-out, happy: fund ? -1 : -3});
+  // each kind has a few concrete versions, and the last one told isn't told again straight away
+  const msgs = {
+    medical:['a medical emergency', 'a trip to the emergency room', 'an ambulance ride and a night in the hospital', 'emergency dental surgery'],
+    car:['a car breakdown', 'a blown transmission', 'a cracked radiator on the highway', 'a dead battery and two flat tires'],
+    home:['a home repair emergency', 'a burst pipe', 'a furnace that dies in the cold', 'a roof leak after a storm'],
+    family:['a family emergency', 'a last-minute flight home for a family crisis', 'a relative who needs money fast', 'an out-of-town funeral'],
+  };
+  const what = pick(msgs[sev].filter(m => m !== state.lastEmergency)); state.lastEmergency = what;
+  pushEntry(a, `${state.name} deals with ${what}${covered > 0 ? ', largely covered by insurance' : ''}, costing ${fmt(out)}.${fund ? ' Their emergency fund absorbs it without much worry.' : ''}`, {money:-out, happy: fund ? -1 : -3});
 }
 function negotiateRaise(){
   if(!state.job || state.done.negotiate) return;
@@ -15517,7 +15560,11 @@ function yearlyFinances(a){
     if(!sl.deferred) sl.yearlyPayment = Math.round(sl.balance * sl.apr / (1 - Math.pow(1 + sl.apr, -Math.max(1, sl.yearsLeft))));
     net += studentShort;
   }
-  if(!expenses && income > 0 && a < 18) pushEntry(a, flow.allowance && income === flow.allowance ? `${state.name} gets ${fmt(income)} in allowance this year.` : `${state.name} earns ${fmt(income)} this year${flow.allowance ? ', allowance included' : ''}.`, {money:net});
+  if(!expenses && income > 0 && a < 18){
+    const onlyAllow = flow.allowance && income === flow.allowance;
+    if(!onlyAllow || yearlyLineDue('allow', a, income, 'allow', 4)) pushEntry(a, onlyAllow ? `${state.name} gets ${fmt(income)} in allowance this year.` : `${state.name} earns ${fmt(income)} this year${flow.allowance ? ', allowance included' : ''}.`, {money:net});
+    else applyDelta({money:net});
+  }
   else if(income || expenses){
     const bits = [];
     if(kidCost) bits.push(fmt(kidCost) + ' on the kids');
@@ -21177,8 +21224,8 @@ const SCENES = [
   [/\b(money|cash|debts?|loans?|bank|savings|tax(es)?|bills?|inherit\w*|wallet|budget|scam\w*|credit|mortgage|bankrupt\w*|paycheck|allowance|purchase|splurge|expensive|prices)\b/i, '💰', '💵', '🧾', '#e4f3e5', '#b3ddb8', 'coin'],
   [/\{mypet\}|\b(dogs?|pupp(y|ies)|cats?|kittens?|pets?|vet|hamster|parrot|rabbit|goldfish|horses?)\b/i, '🐶', '🐱', '🦴', '#f7efd9', '#e7cf92', 'pet'],
   [/\b(dat(e|es|ing)|crush|kiss\w*|romanc\w*|in love|valentine|flirt\w*|soulmate|partner|old flame|ex)\b/i, '❤️', '🌹', '💌', '#fde2e5', '#f6b3bd', 'love'],
-  [/\b(house|home|apartment|landlord|neighbou?rs?|roommates?|move(s|d)? (in|out|back|closer|cities)|relocat\w*|renovat\w*|garden|yard|propert(y|ies)|rentals?|tenants?|furnace|water heater|fence)\b/i, '🏠', '🔑', '🛋️', '#f5ebe0', '#dfc4a1', null],
-  [/\b(cars?|drive|driving|driver'?s license|vehicles?|motorcycle|traffic|truck)\b/i, '🚗', '🛣️', '⛽', '#e3ebf3', '#afc1d6', null],
+  [/\b(house|home|apartment|landlord|neighbou?rs?|roommates?|move(s|d)? (in|out|back|closer|cities)|relocat\w*|renovat\w*|garden|yard|propert(y|ies)|rentals?|tenants?|furnace|water heater|fence|burst pipe)\b/i, '🏠', '🔑', '🛋️', '#f5ebe0', '#dfc4a1', null],
+  [/\b(cars?|drive|driving|driver'?s license|vehicles?|motorcycle|traffic|truck|transmission|radiator|flat tires?)\b/i, '🚗', '🛣️', '⛽', '#e3ebf3', '#afc1d6', null],
   [/\b(travel\w*|trips?|road-?trip|vacation|flights?|flies|plane|abroad|beach|holiday|cruise|passport|backpack\w*|tourists?|overseas|off the map|a week in|skydiv\w*|timeshare|resort)\b/i, '✈️', '🏝️', '🧳', '#dcf0f8', '#a3d7ec', 'whoosh'],
   [/\b(part(y|ies)|birthday|celebrat\w*|concerts?|festival|nightclub|prom|danc\w*|sleepover|halloween|christmas|reunion)\b/i, '🎉', '🎈', '🎵', '#f5e4fb', '#dcb6ef', 'pop'],
   [/\b(sports?|teams?|marathon|gym|coach\w*|tryouts?|try out|soccer|football|basketball|baseball|tennis|exercise|workout|olympic\w*|championship|athlet\w*)\b/i, '🏆', '⚽', '👟', '#e3f4e3', '#addcab', 'cheer'],
@@ -21840,7 +21887,7 @@ function cashFlowHtml(){
   const f = state.flow; if(!f || state.age < 16) return '';
   const hs = state.health && state.health.spentLast;
   const inc = [['Salary', f.salary], ['Spouse', f.spouse], ['Business', f.business], ['Rentals', f.rentals], ['Pension', f.pension], ['Dividends', f.dividends], ['Interest', f.interest], ['Allowance', f.allowance]].filter(r => Math.round(r[1] || 0) !== 0);
-  const out = [['Housing', f.housing], ['Food, transport and bills', f.living], ['Kids', f.kids], ['Insurance', f.insurance], ['Loan payments', f.loans]].filter(r => Math.round(r[1] || 0) > 0);
+  const out = [['Housing', f.housing], ['Food, transport and bills', f.living], ['Kids', f.kids], ['Pets', f.pets], ['Insurance', f.insurance], ['Loan payments', f.loans]].filter(r => Math.round(r[1] || 0) > 0);
   const ti = inc.reduce((t, r) => t + r[1], 0), to = out.reduce((t, r) => t + r[1], 0);
   const row = (l, v, cls) => `<div class="itop"><span>${l}</span><span class="price ${cls || ''}">${fmt(v)}</span></div>`;
   return '<div class="plabel">Last year\'s money</div><div class="invrow">' + (out.length > 1 ? '<div class="owned" style="margin-bottom:4px">Where it went</div>' + spendBarHtml(out) : '') + inc.map(r => row(r[0], r[1], r[1] < 0 ? 'down' : '')).join('') +
@@ -22187,19 +22234,17 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2026-12-safety-net', title:'Safety net update', date:'December 2026', groups:[
-  ['New', [
-    ['🧭', 'Hard times now have a way out. After two years in a row of spending more than you earn with nothing left to fall back on, you get a choice: move back in with family, take a steadier entry-level job, cut back to a frugal budget, or keep going.'],
-    ['🗓️', 'An overdue loan that isn\'t tied to a home or car, like a student loan or collections debt, no longer demands the whole balance every year. The lender puts what is left on a new five-year payment plan you can actually keep up with.'],
-  ]],
+const UPDATE_NOTES = {id:'2026-12-family-care', title:'Family care update', date:'December 2026', groups:[
   ['Improvements', [
-    ['🪙', 'StableUnit now holds at $1, the way a stablecoin should.'],
-    ['📉', 'A stock that sinks below $1 does a reverse split, so its price reads normally and what you hold is worth the same.'],
-    ['💥', 'A coin that loses almost all its value now collapses and is relaunched from scratch, instead of trading for a tiny fraction of a cent forever.'],
-    ['🧾', 'After bankruptcy, you get by on a frugal budget for a while, so the same debts don\'t pile right back up.'],
+    ['🩺', 'A young child no longer turns down medical care. When parents are paying, they get a sick child under 13 treated right away, even in a busy year. Teenagers still decide for themselves.'],
+    ['👵', '"Is a grandparent!" now appears for the very first grandchild only. After that, the story keeps count of the grandchildren.'],
+    ['📞', 'With several grown kids, calls about their promotions come every few years instead of piling up.'],
+    ['🔁', 'Dividends, pet care costs and allowance get a line the first time, when they change a lot, and every few years after, instead of every single year. The money still arrives or leaves each year.'],
+    ['🐾', 'The Bank\'s "Last year\'s money" panel now shows what went on pets.'],
+    ['🚑', 'Emergencies are more specific: a burst pipe, a blown transmission, a night in the hospital, an out-of-town funeral, and more.'],
   ]],
   ['Fixes', [
-    ['✏️', 'Lines ending in "Washington, D.C." no longer show a doubled period.'],
+    ['✏️', 'The first odd job is now "Lawn Care Helper", so lines like "laid off from their job as…" read naturally.'],
   ]],
 ]};
 function whatsNewHtml(){
