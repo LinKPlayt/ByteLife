@@ -4074,13 +4074,14 @@ function weightedEvent(pool, age){
 // ---------- Mortality ----------
 // Yearly death risk follows a Gompertz curve (it roughly doubles every ~9 years after midlife),
 // then health scales it: great health halves the risk, poor health more than doubles it.
-const MORT = {scale:0.026, rate:0.078, pivot:80, floor:0.0004, child:0.0003, lo:0.8, hi:2.0, slope:80};
+const MORT = {scale:0.026, rate:0.078, pivot:80, floor:0.0004, child:0.0003, lo:0.8, hi:2.0, slope:80, crit:25, critSlope:12};
 function baseHazard(age){
   if(age < 18) return MORT.child;
   return Math.min(0.5, Math.max(MORT.floor, MORT.scale * Math.exp(MORT.rate * (age - MORT.pivot))));
 }
 function mortalityChance(age, health){
-  const mult = Math.max(age >= 100 ? 1 : MORT.lo, Math.min(MORT.hi, MORT.lo + (100 - health) / MORT.slope));   // past 100, good health stops helping
+  let mult = Math.max(age >= 100 ? 1 : MORT.lo, Math.min(MORT.hi, MORT.lo + (100 - health) / MORT.slope));   // past 100, good health stops helping
+  if(health < MORT.crit) mult += (MORT.crit - health) / MORT.critSlope;   // a body that is failing outright is far more fragile: about four times the risk at zero
   return Math.min(0.6, baseHazard(age) * mult);
 }
 
@@ -5486,7 +5487,9 @@ function placeYear(a){
     if(Math.random() < 0.15){ d.health = -rint(3, 8); text += ' They are hurt in the chaos.'; }
     pushEntry(a, text, d);
   } else if(a >= 6 && Math.random() < 0.08 * evMult()){
-    pushEntry(a, fill(pickFresh(p.events).replace('{n}', n)) + '.', {happy: rint(1, 3)});
+    // each of a city's little moments happens on its own once; exploring the city can still turn them up again
+    const pf = state.placeFlavor = state.placeFlavor || {}, used = pf[state.place] = pf[state.place] || [], fresh = p.events.filter(x => !used.includes(x));
+    if(fresh.length){ const got = pick(fresh); used.push(got); pushEntry(a, fill(got.replace('{n}', n)) + '.', {happy: rint(1, 3)}); }
   }
   // children: now and then the family relocates
   if(a < 18 && a >= 3 && parentsHome() && Math.random() < 0.012){
@@ -6154,7 +6157,7 @@ function sellAsset(id){
   render();
 }
 function assetsYear(a){
-  let upkeep = 0;
+  let upkeep = 0; const kept = new Set(), rides = [];
   state.assets.forEach(x => {
     const t = findCatalog(x.key) || legacyTemplate(x);
     const noise = (Math.random()+Math.random()+Math.random()-1.5) / 1.5;
@@ -6169,14 +6172,20 @@ function assetsYear(a){
     }
     const rate = x.classic ? 0.04 : t.appreciation;
     x.value = Math.max(1, x.value * (1 + rate + noise * t.vol + (property ? state.housing.trend + (x.rental ? locOf(x.rental.loc).growth : 0) + placeGrowthOf(x) : 0)));
-    if(property && !x.rental) upkeep += x.value * t.upkeepPct * (x.solar ? 0.7 : 1) * (x.mods && x.mods.roof ? 0.9 : 1) + (x.category === 'Homes' ? modsUpkeep(x) : 0);
-    if(t.category === 'Cars') upkeep += t.upkeepFlat * state.econ.cumInflation * (state.world.fx.gas || 1);
+    if(property && !x.rental){ upkeep += x.value * t.upkeepPct * (x.solar ? 0.7 : 1) * (x.mods && x.mods.roof ? 0.9 : 1) + (x.category === 'Homes' ? modsUpkeep(x) : 0); kept.add(x.category === 'Homes' ? 'home' : 'land'); }
+    if(t.category === 'Cars'){ upkeep += t.upkeepFlat * state.econ.cumInflation * (state.world.fx.gas || 1); rides.push(t.key === 'scooter' ? 'moped' : {car:'car', bicycle:'e-bike', bike:'motorcycle', boat:'boat', plane:'jet', rv:'motorhome'}[t.kind] || 'vehicle'); }
   });
   homeComfortYear(a);
   const mate = state.assets.find(x => x.roommate && !x.rental);
   if(mate) pushEntry(a, `${state.name}'s roommate pays ${fmt(inflR(8400, 100))} in rent for the room in the ${mate.name}.`, {money:inflR(8400, 100), happy:-1});
   if(upkeep <= 0) return;
-  if(upkeep >= 20) pushEntry(a, `${state.name} covers maintenance and upkeep on their property.`, {money:-upkeep});
+  upkeep = Math.round(upkeep);
+  if(state.flow) state.flow.upkeep = upkeep;
+  // told when what they own changes, the bill jumps or falls a lot, or every few years; the Bank shows it every year
+  const homes = state.assets.filter(x => x.category === 'Homes' && !x.rental).length;
+  const what = [kept.has('home') ? (homes > 1 ? 'homes' : 'home') : '', kept.has('land') ? 'property' : '', ...[...new Set(rides)].map(r => rides.filter(x => x === r).length > 1 ? r + 's' : r)].filter(Boolean);
+  const list = what.length > 1 ? what.slice(0, -1).join(', ') + ' and ' + what[what.length - 1] : what[0] || 'things';
+  if(upkeep >= 20 && yearlyLineDue('upkeep', a, upkeep, state.assets.filter(x => !x.rental).map(x => x.id || x.key).sort().join('|'))) pushEntry(a, `${state.name} spends ${fmt(upkeep)} on maintenance and upkeep for their ${list}.`, {money:-upkeep});
   else applyDelta({money:-upkeep});
 }
 
@@ -11066,7 +11075,7 @@ const WORLD_EVENTS = [
        bizTypes:{restaurant:-0.4, bar:-0.45, gym:-0.4, hotel:-0.5, coffee:-0.3, salon:-0.35, onlinestore:0.3, tech:0.15, appstudio:0.15, logistics:0.2},
        sectors:{Healthcare:0.12, Biotech:0.18, Transport:-0.2, Entertainment:-0.12, Tech:0.06}},
    desc:'Illness spreads, borders close to travel, restaurants and hotels collapse while doctors, online shops and delivery boom.',
-   start:'PANDEMIC DECLARED', end:'PANDEMIC OFFICIALLY OVER', onStart:() => { state.world.fx.marketShock = -0.2; if(!state.econ.recession){ state.econ.recession = true; state.econ.recessionLeft = 1; } }},
+   start:'PANDEMIC DECLARED', end:'PANDEMIC OFFICIALLY OVER', onStart:() => { state.world.fx.marketShock = -0.2; if(!state.econ.recession){ state.econ.recession = true; state.econ.recessionLeft = 1; pushEntry(state.age, `The pandemic closes businesses across the country, and the economy slides into recession.`, {happy:-3}); } }},
   {key:'housingcrash', name:'Housing crash', icon:'🏚', chance:0.025, years:[2,3], blocks:['housingboom'],
    fx:{housing:-0.1, sectors:{'Real Estate':-0.15, Financial:-0.08}, tracks:{Trades:{layoff:0.05}}, bizTypes:{realestate:-0.35, construction:-0.25}},
    desc:'Home values fall year after year; builders and realtors struggle.', start:'HOUSING MARKET CRASHES', end:'HOUSING MARKET FINALLY STABILIZES'},
@@ -13281,7 +13290,7 @@ function diagnose(c, how){
 function checkup(silent){
   const found = H().conditions.filter(c => !c.known);
   found.forEach(c => diagnose(c, 'A checkup'));
-  H().lastCheckup = state.age;
+  H().lastCheckup = state.age; H().skipped = 0;
   if(!silent && !found.length) pushEntry(state.age, `${state.name}'s checkup comes back clear.`, {happy:1});
   return found;
 }
@@ -13412,8 +13421,34 @@ function healthYear(a, canPrompt){
       if(c.known) pushEntry(a, `${n}'s ${d.name.replace(/^(an?|the) /, '')} ${d.mood ? 'lifts' : 'clears up'}.`, {happy:5});
     }
   });
+  // failing health brings a blunt warning from the doctor, and a way back, every few years while it lasts
+  if(a >= 25 && state.stats.health <= 20 && !state.crime.prison && (H().alarmAge == null || H().alarmAge > a || a - H().alarmAge >= 6)){
+    H().alarmAge = a;
+    if(canPrompt){
+      const plan = inflR(2500, 50);
+      presentCustom(`${n}'s doctor is blunt: ${n}'s health is failing, and if nothing changes it will cut years off their life.`, [
+        {label:`Start a recovery plan with the doctor (${fmt(plan)})`, run:() => {
+          if(!ensureCash(plan)){ pushEntry(state.age, `${n} can't afford the recovery plan right now.`, {happy:-2}); return; }
+          state.money -= plan;
+          const did = [];
+          if(hb.diet !== 'healthy'){ hb.diet = 'healthy'; did.push('eating properly'); }
+          if(!hb.exercise){ hb.exercise = 1; did.push('a gym routine'); }
+          if(hb.smoke && Math.random() < 0.6){ hb.smoke = false; did.push('quitting smoking with medical help'); }
+          if(hb.drink === 2 && !condOf('addiction')){ hb.drink = 1; did.push('cutting back on drinking'); }
+          const list = did.length > 1 ? did.slice(0, -1).join(', ') + ' and ' + did[did.length - 1] : did[0];
+          pushEntry(state.age, `${n} starts a recovery plan with the doctor${list ? ': ' + list : ''}. It is a start.`, {health:6, happy:2});
+          H().lastCheckup = state.age;
+          const found = checkup(true), serious = found.find(c => CONDITIONS[c.key].kind === 'cancer') || found.find(c => CONDITIONS[c.key].treat);
+          if(serious) treatmentPrompt(serious);
+        }},
+        {label:'Walk more and cut out junk food', run:() => { if(hb.diet === 'junk') hb.diet = 'normal'; pushEntry(state.age, `${n} promises to walk more and eat better, and mostly keeps it.`, {health:3}); }},
+        {label:'Carry on as usual', run:() => pushEntry(state.age, `${n} brushes off the doctor's warning.`, {})},
+      ]);
+      canPrompt = false;
+    } else pushEntry(a, `${n}'s doctor warns that ${n}'s health is failing. Better habits, set in the Health tab, could add years.`, {happy:-2});
+  }
   // a nudge to get checked when it has been a while
-  if(canPrompt && a >= 35 && !state.crime.prison && (H().lastCheckup === null || a - H().lastCheckup >= 4) && !(a - (H().nagged || -9) < 3) && Math.random() < 0.35){
+  if(canPrompt && a >= 35 && !state.crime.prison && (H().lastCheckup === null || a - H().lastCheckup >= 4) && !(a - (H().nagged || -9) < 3 + 2 * Math.min(3, H().skipped || 0)) && Math.random() < 0.35){   // each skip stretches the gap before the next call
     H().nagged = a;
     const cost = inflR(150, 5);
     presentCustom(`${n}'s doctor's office calls: it has been ${H().lastCheckup === null ? 'years' : (a - H().lastCheckup) + ' years'} since ${n}'s last checkup.`, [
@@ -13561,6 +13596,8 @@ function healthPanelHtml(){
   let h = '<div class="kv"><div><span>Health</span><b>' + s.health + '</b><span>' + label.toLowerCase() + '</span></div>' +
     '<div><span>Life outlook</span><b>~' + lifeOutlook() + '</b><span>est. lifespan</span></div>' +
     '<div><span>Conditions</span><b>' + known.length + '</b><span>' + (untreated ? '<span class="down" style="display:inline">' + untreated + ' untreated</span>' : known.length ? 'all managed' : 'none known') + '</span></div></div>';
+  const riskX = a >= 18 && s.health < MORT.crit ? mortalityChance(a, s.health) / mortalityChance(a, 75) : 0;
+  if(riskX >= 1.5) h += `<div class="status"><b class="down" style="display:inline">Critical health:</b> each year now carries about ${riskX.toFixed(1)}× the risk of dying that good health would. A healthy diet, regular exercise, treating illnesses and a less stressful job all bring it back up.</div>`;
   h += healthReportHtml();
   h += healthChartHtml();
   h += '<div class="status">Last checkup: ' + (hh.lastCheckup !== null && hh.lastCheckup !== undefined ? (hh.lastCheckup === a ? "this year" : "age " + hh.lastCheckup) : "never") +
@@ -14968,7 +15005,16 @@ function businessYear(a){
   const profit = revenue + royalties - costs;
   b.lastRevenue = revenue + royalties; b.lastCosts = costs; b.lastProfit = profit;
   const open = b.startAge != null ? a - b.startAge : 0;
-  if(open > 0 && open % 5 === 0){ b.reputation = clampRep(b.reputation + 3); pushEntry(a, `${bizName(b)} celebrates ${open} years in business, and regulars turn out for the party.`, {happy:3}); }
+  if(open > 0 && open % 5 === 0){
+    b.reputation = clampRep(b.reputation + 3);
+    // the big anniversaries get a line; the ones in between pass quietly
+    const B = bizName(b), line = open === 5 ? `${B} celebrates five years in business with a party for staff and customers.`
+      : open === 10 ? `${B} marks ten years in business. Some customers have been with it since the very first week.`
+      : open === 25 ? `${B} celebrates its silver anniversary: 25 years in business, and a party to match.`
+      : open === 50 ? `${B} turns 50, a local institution by now.`
+      : open % 10 === 0 ? `${B} celebrates ${open} years in business, and some of its first customers are still with it.` : '';
+    if(line) pushEntry(a, line, {happy:3});
+  }
   if(b.reputation >= 80 && profit > 0 && Math.random() < 0.12){
     b.awards = (b.awards || 0) + 1; b.reputation = clampRep(b.reputation + 4); b.growth = Math.min(0.8, b.growth + 0.05);
     pushEntry(a, `${bizName(b)} is voted the best ${t.name.toLowerCase()} in town${b.awards > 1 ? ' for the ' + (['second', 'third', 'fourth', 'fifth'][b.awards - 2] || b.awards + 'th') + ' time' : ''}. New customers line up.`, {happy:6});
@@ -15570,7 +15616,19 @@ function yearlyFinances(a){
     if(kidCost) bits.push(fmt(kidCost) + ' on the kids');
     if(studentShort) bits.push(fmt(studentShort) + ' of it borrowed in student loans');
     const left = studentShort ? '' : net >= 1000 ? ', leaving ' + fmt(net) : net <= -1000 ? ', running ' + fmt(-net) + ' short' : '';
-    pushEntry(a, `${state.name} ${income < 0 ? 'takes a ' + fmt(-income) + ' loss and spends' : income < 1 ? 'has no income this year and spends' : 'brings in ' + fmt(income) + ' and spends'} ${fmt(expenses)} on living costs${bits.length ? ' (' + bits.join(', ') + ')' : ''}${left}.`, {money:net});
+    // A shortfall is always told; otherwise the line comes when life changes (a move, a marriage, a baby, a new lifestyle),
+    // when income or costs move a lot, or every five years. The Bank's "Last year's money" shows every year.
+    const short = !!studentShort || net <= -1000, tag = [net >= 1000 ? 'up' : short ? 'short' : 'even', income < 1 ? 'none' : 'in', state.lifestyle, kids, !!spouse, state.movedOut, state.place].join('|');
+    const pm = (state.yearlyLines || {}).money, incMoved = !!pm && pm.inc != null && (income > pm.inc * 1.5 + 1000 || income < pm.inc / 1.5 - 1000);
+    const run = short && pm && pm.short && pm.age === a - 1 ? (pm.run || 1) + 1 : short ? 1 : 0;   // shortfalls in a row
+    const due = yearlyLineDue('money', a, expenses, tag);
+    if(short || incMoved) state.yearlyLines.money = {age:a, amt:expenses, tag};
+    const ml = state.yearlyLines.money;
+    ml.inc = due || short || incMoved ? income : ml.inc;
+    if(short){ ml.short = true; ml.age = a; ml.run = run; } else if(due || incMoved) ml.short = false;
+    const again = run >= 2 ? ['Another tight year: ', 'Money is short again: ', 'Still in the red: '][(run - 2) % 3] : '';
+    if(!(due || short || incMoved)){ applyDelta({money:net}); }
+    else pushEntry(a, `${again}${state.name} ${income < 0 ? 'takes a ' + fmt(-income) + ' loss and spends' : income < 1 ? 'has no income this year and spends' : 'brings in ' + fmt(income) + ' and spends'} ${fmt(expenses)} on living costs${bits.length ? ' (' + bits.join(', ') + ')' : ''}${left}.`, {money:net});
   }
   state.lastAutoSaved = 0; state.lastAutoInvested = 0;
   if(state.autoSave > 0 && net > 0 && state.money > 0){
@@ -19903,7 +19961,7 @@ const OPENERS = [
   {key:'lend', min:18, max:85, w:1.2, cond:() => state.money + state.savings > inflR(4000, 100) && state.relationships.some(r => ['Friend', 'Sibling', 'Child'].includes(r.type) && r.age >= 18 && r.closeness >= 35), run(a){
     const r = pick(state.relationships.filter(r => ['Friend', 'Sibling', 'Child'].includes(r.type) && r.age >= 18 && r.closeness >= 35));
     const amt = Math.min(inflR(rint(2, 10) * 1000, 100), Math.round((state.money + state.savings) * 0.5 / 100) * 100);
-    presentCustom(`${r.name}, your ${relLabel(r)}, asks to borrow ${fmt(amt)}. They swear they'll pay it back.`, [
+    presentCustom(`${r.name}, ${state.name}'s ${relLabel(r)}, asks to borrow ${fmt(amt)}. They swear they'll pay it back.`, [
       {label: 'Lend it', run: () => { pay(amt); pushEntry(a, `${state.name} lends ${r.name} ${fmt(amt)}.`, {}); seedThread('lend', {rel: r.id, who: r.name, amt}, `Lent ${r.name} ${fmt(amt)}`, rint(1, 3), 'due'); }},
       {label: 'Say no', run: () => { bump(r, -8); pushEntry(a, `${state.name} turns down ${r.name}'s request for money.`, {}); seedThread('lend', {rel: r.id, who: r.name, amt}, `Refused to lend ${r.name} money`, rint(1, 3), 'refused'); }},
     ]);
@@ -20030,7 +20088,7 @@ function offerJob(r, track, why){
   if(rank < 0) return false;
   const salary = startingSalary(track, rank), title = CAREERS[track][rank].title;
   if(cur && (cur.salary * 1.05 >= salary * 1.1 || (cur.track === track && cur.rank >= rank))) return false;
-  presentCustom(`${r.name}, ${(p.title.match(/^[AEIOU]/) ? 'an ' : 'a ') + p.title.toLowerCase()} you know, ${why || 'has an opening'}: ${title} in ${track.toLowerCase()}, paying ${fmt(Math.round(salary * 1.1))}.`, [
+  presentCustom(`${r.name}, ${(p.title.match(/^[AEIOU]/) ? 'an ' : 'a ') + p.title.toLowerCase()} ${state.name} knows, ${why || 'has an opening'}: ${title} in ${track.toLowerCase()}, paying ${fmt(Math.round(salary * 1.1))}.`, [
     {label: 'Take the job', run: () => { const j = threadJob(track, rank); j.salary = Math.round(salary * 1.1 / 100) * 100; bump(r, 8); pushEntry(state.age, `${state.name} lands a job as ${j.title} thanks to ${r.name}, at ${fmt(j.salary)} a year.`, {happy:8}); }},
     {label: cur ? `Stay as ${cur.title}` : 'Turn it down', run: () => { bump(r, -3); pushEntry(state.age, `${state.name} thanks ${r.name} but passes on the job.`, {}); }},
   ]);
@@ -21887,7 +21945,7 @@ function cashFlowHtml(){
   const f = state.flow; if(!f || state.age < 16) return '';
   const hs = state.health && state.health.spentLast;
   const inc = [['Salary', f.salary], ['Spouse', f.spouse], ['Business', f.business], ['Rentals', f.rentals], ['Pension', f.pension], ['Dividends', f.dividends], ['Interest', f.interest], ['Allowance', f.allowance]].filter(r => Math.round(r[1] || 0) !== 0);
-  const out = [['Housing', f.housing], ['Food, transport and bills', f.living], ['Kids', f.kids], ['Pets', f.pets], ['Insurance', f.insurance], ['Loan payments', f.loans]].filter(r => Math.round(r[1] || 0) > 0);
+  const out = [['Housing', f.housing], ['Food, transport and bills', f.living], ['Kids', f.kids], ['Pets', f.pets], ['Upkeep', f.upkeep], ['Insurance', f.insurance], ['Loan payments', f.loans]].filter(r => Math.round(r[1] || 0) > 0);
   const ti = inc.reduce((t, r) => t + r[1], 0), to = out.reduce((t, r) => t + r[1], 0);
   const row = (l, v, cls) => `<div class="itop"><span>${l}</span><span class="price ${cls || ''}">${fmt(v)}</span></div>`;
   return '<div class="plabel">Last year\'s money</div><div class="invrow">' + (out.length > 1 ? '<div class="owned" style="margin-bottom:4px">Where it went</div>' + spendBarHtml(out) : '') + inc.map(r => row(r[0], r[1], r[1] < 0 ? 'down' : '')).join('') +
@@ -22234,8 +22292,13 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2026-12-family-care', title:'Family care update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2026-12-health-family', title:'Health and family update', date:'December 2026', groups:[
   ['Improvements', [
+    ['💗', 'Health now matters more when it gets very low. Below 25, the yearly risk of dying climbs steeply, to several times that of someone in good health. The Health tab says so plainly, and the life outlook reflects it.'],
+    ['👩‍⚕️', 'When health is failing, the doctor steps in with a blunt warning and a way back: a recovery plan that sets better habits and includes a checkup, or simply walking more and eating better.'],
+    ['🧾', 'The yearly living-costs line now appears when life changes, when income or costs move a lot, or every five years. A shortfall is always shown, and shortfalls in a row read differently. The Bank shows every year.'],
+    ['🔧', 'Upkeep on homes and vehicles now shows the amount and what it was for, comes up when something new is bought, and has its own row in the Bank\'s "Last year\'s money".'],
+    ['📅', 'Checkup reminders come less often each time one is skipped, and start fresh after a checkup.'],
     ['🩺', 'A young child no longer turns down medical care. When parents are paying, they get a sick child under 13 treated right away, even in a busy year. Teenagers still decide for themselves.'],
     ['👵', '"Is a grandparent!" now appears for the very first grandchild only. After that, the story keeps count of the grandchildren.'],
     ['📞', 'With several grown kids, calls about their promotions come every few years instead of piling up.'],
@@ -22245,6 +22308,10 @@ const UPDATE_NOTES = {id:'2026-12-family-care', title:'Family care update', date
   ]],
   ['Fixes', [
     ['✏️', 'The first odd job is now "Lawn Care Helper", so lines like "laid off from their job as…" read naturally.'],
+    ['🦠', 'A pandemic that tips the economy into recession now says so, so the later "climbs out of recession" line makes sense.'],
+    ['🏙️', 'A city\'s little everyday moments no longer repeat over the years; exploring the city can still turn them up.'],
+    ['🎉', 'Business anniversaries are told at the big milestones (5, 10, 20, 25 years and so on) with their own wording, instead of the same line every five years.'],
+    ['🗣️', 'A sibling asking for a loan and a contact offering a job are now told in the same voice as the rest of the story.'],
   ]],
 ]};
 function whatsNewHtml(){
