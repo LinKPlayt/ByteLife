@@ -4641,8 +4641,9 @@ function payDividends(a){
   if(state.flow) state.flow.dividends = total;
   const F = state.flow;
   if(F && a >= 25 && !state.fiAt && !state.crime.prison){                      // investments now cover the cost of living
-    const costs = (F.housing || 0) + (F.living || 0) + (F.kids || 0) + (F.insurance || 0), passive = Math.round(total + (F.rentals || 0) + (F.interest || 0));
-    if(costs > 0 && passive >= costs){ state.fiAt = a; pushEntry(a, `${state.name}'s investments now bring in more than it costs to live: ${fmt(passive)} a year against ${fmt(costs)}. Work has become a choice.`, {happy:8}); }
+    const debt = state.loans.filter(l => !l.deferred).reduce((t, l) => t + (l.yearlyPayment || 0), 0);       // loan payments are a cost of living too
+    const costs = (F.housing || 0) + (F.living || 0) + (F.kids || 0) + (F.insurance || 0) + debt, passive = Math.round(total + (F.rentals || 0) + (F.interest || 0));
+    if(costs > 0 && passive >= costs && state.money >= 0){ state.fiAt = a; pushEntry(a, `${state.name}'s investments now bring in more than it costs to live: ${fmt(passive)} a year against ${fmt(costs)}. Work has become a choice.`, {happy:8}); }
   }
   if(total <= 0) return;
   const tell = total >= 5 && yearlyLineDue('div', a, total, state.drip ? 'drip' : 'cash');
@@ -5325,7 +5326,7 @@ function moveBlock(){
 // the rent you would pay there, by the same rules as the yearly bills
 function rentThere(p){
   const L = LIFESTYLES[state.lifestyle] || LIFESTYLES.comfortable, a = state.age, sp = hasRel('Spouse');
-  return Math.round(13000 * state.econ.cumInflation * L.rent * (sp ? 1.3 : a < 26 && !hasRel('Partner') ? 0.6 : 1) * (felon() ? 1.1 : 1) * p.rent * (1 + cityHeat(p.key)) * (state.world.costMult || 1) * diff('cost') / 100) * 100;
+  return Math.round(13000 * state.econ.cumInflation * L.rent * (sp ? 1.3 : (a < 26 && !hasRel('Partner')) || state.sharing ? 0.6 : 1) * (felon() ? 1.1 : 1) * p.rent * (1 + cityHeat(p.key)) * (state.world.costMult || 1) * diff('cost') / 100) * 100;
 }
 function placeFacts(p){
   const strong = Object.entries(p.tracks || {}).filter(([, v]) => (v.hire || 0) >= 8).map(([t]) => t.toLowerCase());
@@ -12604,7 +12605,7 @@ function childYear(r, a, moments){
   }
   if(r.inCollege && r.age >= r.collegeEnd){ r.inCollege = false; r.edu = "Bachelor"; pushEntry(a, `${r.name} graduates from college.`, {happy:4}); }
   if(r.age >= 18 && !r.movedOut && Math.random() < (r.age >= 23 ? 0.5 : 0.2)){ r.movedOut = true; pushEntry(a, `${r.name} moves out to start a life of their own.`, {happy:-1}); emptyNestCheck(r, a); }
-  if(r.age >= 18 && !r.inCollege){
+  if(r.age >= 18 && !r.inCollege && !r.runsBiz){
     if(!r.job){ if(Math.random() < 0.5){ r.job = relJobFor(r); if(r.job) pushEntry(a, `${r.name} lands a job as ${relJobTitle(r)}.`, {happy:1}); } }
     else relJobYear(r, a);
   }
@@ -12801,15 +12802,26 @@ function setCustody(r){
   kids.forEach(k => { k.custody = 'shared'; k.exParent = r.name; });
   const f = state.flow || {}, mine = (f.salary || 0) + (f.business || 0), theirs = spouseIncome(r), diff = mine - theirs;
   const amt = Math.round(Math.min(0.3, 0.1 * kids.length) * Math.abs(diff));
-  if(amt >= 500) state.support = {ex: r.name, real: amt / state.econ.cumInflation, pay: diff > 0, kids: kids.map(k => k.id), n: kids.length};
+  state.support = {ex: r.name, exReal: theirs / state.econ.cumInflation, real: amt / state.econ.cumInflation, pay: diff > 0, kids: kids.map(k => k.id), n: kids.length};
   const who = kids.length > 1 ? 'The children split' : `${kids[0].name} splits`;
   return ` ${who} their time between both homes${amt >= 500 ? `, and ${diff > 0 ? state.name + ' will pay' : r.name + ' will pay'} ${fmt(amt)} a year in child support` : ''}.`;
 }
 function supportYear(a, flow){
   const sp = state.support; if(!sp) return 0;
   const left = sp.kids.map(id => findRel(id)).filter(k => k && k.type === 'Child' && k.age < 18);
-  if(!left.length){ state.support = null; pushEntry(a, `The youngest child turns 18, and the child support ${sp.pay ? state.name + ' has been paying' : 'from ' + sp.ex} comes to an end.`, {}); return 0; }
-  const amt = Math.round(sp.real * state.econ.cumInflation * left.length / sp.n);
+  if(!left.length){ state.support = null; if(sp.real * state.econ.cumInflation >= 500) pushEntry(a, `The youngest child turns 18, and the child support ${sp.pay ? state.name + ' has been paying' : 'from ' + sp.ex} comes to an end.`, {}); return 0; }
+  const cum = state.econ.cumInflation;
+  let amt = Math.round(sp.real * cum * left.length / sp.n);
+  if(sp.exReal != null){
+    // support follows the incomes: a lost job or a big raise on either side changes who pays and how much
+    const diff = (flow.salary || 0) + (flow.business || 0) - sp.exReal * cum, now = Math.round(Math.min(0.3, 0.1 * left.length) * Math.abs(diff));
+    const pay = diff > 0, was = Math.round(sp.real * cum * left.length / sp.n), wasPaying = was >= 500;
+    amt = now >= 500 ? now : 0;
+    const flipped = amt && wasPaying && pay !== sp.pay, moved = Math.abs(amt - (wasPaying ? was : 0)) > Math.max(1500 * cum, 0.35 * Math.max(amt, was));
+    if(flipped || moved) pushEntry(a, `Child support is recalculated now that the incomes have changed: ${amt ? (pay ? state.name : sp.ex) + ' will pay ' + fmt(amt) + ' a year' : 'for now, neither side pays'}.`, {});
+    sp.pay = pay; sp.real = amt / cum * sp.n / left.length;
+    if(!amt) return 0;
+  }
   if(sp.pay) flow.support = amt; else flow.supportIn = amt;
   return sp.pay ? -amt : amt;
 }
@@ -12824,7 +12836,7 @@ function endRelationship(r, opts){
     else if(o.byThem) text = `${r.name} files for divorce${cut > 0 ? ' and walks away with ' + fmt(cut) + ' in the settlement' + borrowed : ''}.`;
     else text = `${n} divorces ${r.name}${cut > 0 ? ', who walks away with ' + fmt(cut) + ' in the settlement' + borrowed : ''}.`;
     pushEntry(state.age, text + kids, {happy: o.byThem ? -12 : -10});
-  } else pushEntry(state.age, o.byThem ? `${r.name} has had enough and breaks up with ${n}.` : `${n} breaks up with ${r.name}.`, {happy:-10});
+  } else if(!o.quiet) pushEntry(state.age, o.byThem ? `${r.name} has had enough and breaks up with ${n}.` : `${n} breaks up with ${r.name}.`, {happy:-10});
   state.relationships = state.relationships.filter(x => x.id !== r.id);
 }
 function askPrenup(id){
@@ -13302,12 +13314,12 @@ function estatePlanHtml(){
 const CONDITIONS = {
   flu:         {name:'the flu', onset:'comes down with a nasty flu', onsets:['comes down with a nasty flu', 'spends a miserable week in bed with the flu', 'catches the flu that is going around', 'is knocked flat by the flu for a few days'], quiet:true, kind:'acute', min:0, rate:0.07, hit:{health:-3, happy:-1}},
   bone:        {name:'a broken bone', onset:'breaks a bone in an accident', kind:'acute', min:3, rate:0.025, hit:{health:-5, happy:-3}, treat:'a cast and physio', cost:1500, untreatedExtra:{health:-4}},
-  pneumonia:   {name:'pneumonia', onset:'comes down with pneumonia', kind:'acute', min:0, rate:0.01, aging:true, hit:{health:-7}, treat:'antibiotics and rest', cost:900, mort:0.03, mortTreated:0.003, death:'of pneumonia'},
+  pneumonia:   {name:'pneumonia', onset:'comes down with pneumonia', kind:'acute', min:0, rate:0.006, aging:true, hit:{health:-7}, treat:'antibiotics and rest', cost:900, mort:0.03, mortTreated:0.003, death:'of pneumonia'},
   asthma:      {name:'asthma', kind:'chronic', min:2, max:14, rate:0.012, hit:{health:-3}, managed:{health:-1}, treat:'an inhaler', cost:300, yearly:true, mort:0.002, resolve:0.08, death:'after a severe asthma attack'},
   migraine:    {name:'migraines', kind:'chronic', min:14, max:55, rate:0.009, hit:{happy:-3, smarts:-1}, managed:{happy:-1}, treat:'migraine medication', cost:400, yearly:true, resolve:0.06},
-  depression:  {name:'depression', kind:'chronic', min:13, rate:0.01, mood:true, hit:{happy:-7, health:-1}, managed:{happy:-2}, treat:'therapy', cost:2000, yearly:true, resolve:0.12, resolveTreated:0.35},
+  depression:  {name:'depression', kind:'chronic', min:13, rate:0.006, mood:true, hit:{happy:-7, health:-1}, managed:{happy:-2}, treat:'therapy', cost:2000, yearly:true, resolve:0.12, resolveTreated:0.35},
   ptsd:        {name:'PTSD', kind:'chronic', min:16, rate:0, mood:true, hit:{happy:-6, health:-1}, managed:{happy:-2}, treat:'therapy', cost:2500, yearly:true, resolve:0.06, resolveTreated:0.25},
-  anxiety:     {name:'an anxiety disorder', kind:'chronic', min:12, rate:0.01, mood:true, hit:{happy:-5}, managed:{happy:-1}, treat:'therapy', cost:1500, yearly:true, resolve:0.1, resolveTreated:0.3},
+  anxiety:     {name:'an anxiety disorder', kind:'chronic', min:12, rate:0.006, mood:true, hit:{happy:-5}, managed:{happy:-1}, treat:'therapy', cost:1500, yearly:true, resolve:0.1, resolveTreated:0.3},
   addiction:   {name:'an addiction', kind:'chronic', min:14, rate:0, hit:{health:-5, happy:-4, smarts:-1}, managed:{happy:-1}, treat:'rehab', cost:12000, oneOff:true, resolveTreated:0.6, drain:3000},
   hypertension:{name:'high blood pressure', kind:'chronic', min:28, rate:0.015, aging:true, silent:true, hit:{health:-2}, managed:{}, treat:'blood pressure pills', cost:500, yearly:true, mort:0.002, mortTreated:0.0007, death:'of a stroke'},
   diabetes:    {name:'type 2 diabetes', kind:'chronic', min:30, rate:0.008, aging:true, silent:true, hit:{health:-3}, managed:{health:-1}, treat:'insulin and a diet plan', cost:2500, yearly:true, mort:0.004, mortTreated:0.0015, death:'of complications from diabetes'},
@@ -13389,7 +13401,13 @@ function checkup(silent){
   const found = H().conditions.filter(c => !c.known);
   found.forEach(c => diagnose(c, 'A checkup'));
   H().lastCheckup = state.age; H().skipped = 0;
-  if(!silent && !found.length) pushEntry(state.age, `${state.name}'s checkup comes back clear.`, {happy:1});
+  if(!silent && !found.length){
+    const s = state.stats.health, a = state.age;
+    const lines = ["{n}'s checkup comes back clear.", "{n}'s checkup comes back clean, and the doctor has nothing to add.", "The doctor gives {n} a clean bill of health.",
+      s >= 75 ? "{n}'s checkup goes well. The doctor says to keep doing whatever they're doing." : "{n}'s checkup finds nothing new, though the doctor suggests more exercise.",
+      a >= 50 ? "{n}'s bloodwork and checkup all come back normal for their age." : "{n}'s checkup is quick and uneventful: all clear."];
+    pushEntry(a, freshLine('checkup', lines).replace('{n}', state.name), {happy:1});
+  }
   return found;
 }
 // a young child doesn't get a say about treatment: the parents who pay for it get it done
@@ -15052,7 +15070,7 @@ function successionAsk(a, b){
   b.heirAsked = a;
   const buy = Math.round(b.value * 0.3 * bizShare(b) / 100) * 100, n = state.name, nm = bizName(b);
   presentCustom(`${heir.name}, ${n}'s ${relLabel(heir)}, asks to take over ${nm}. They can pay ${fmt(buy)} now for ${n}'s share.`, [
-    {label:`Hand it over to ${heir.name}`, run:() => { if(state.business !== b) return; state.money += buy; bump(heir, 15); heir.runsBiz = nm;
+    {label:`Hand it over to ${heir.name}`, run:() => { if(state.business !== b) return; state.money += buy; bump(heir, 15); heir.runsBiz = nm; heir.job = null;
       state.relationships.forEach(r => { if(r.familyBiz) r.familyBiz = false; }); state.business = null;
       pushEntry(state.age, `${n} hands ${nm} over to ${heir.name}, who pays ${fmt(buy)} for it. The business stays in the family.`, {happy:8, family:4}); }},
     {label:'Keep running it for now', run:() => { bump(heir, -4); pushEntry(state.age, `${n} isn't ready to let go of ${nm} yet. ${heir.name} is disappointed.`, {}); }},
@@ -15158,6 +15176,12 @@ function moveOutNow(){
   moveOut(state.age, `${state.name} moves out of their parents' place and rents an apartment of their own.`, {happy:6});
   render();
 }
+function leaveShared(){
+  if(!state.sharing) return;
+  state.sharing = false;
+  pushEntry(state.age, `${state.name} moves out of the shared apartment and into a place of their own.`, {happy:3});
+  render();
+}
 function moveBackHome(ok){
   const owns = state.assets.some(x => x.category === 'Homes' && !x.rental);
   if(!state.movedOut || !parentsHome() || owns || hasRel('Spouse') || state.crime.prison) return;
@@ -15177,6 +15201,11 @@ function parentsGoneYear(a){
   else if((state.departed || []).some(d => /^(mother|father|mom|dad)$/i.test(d.label))) moveOut(a, `With their parents gone, ${state.name} rents a place of their own.`, {happy:-2});
   else moveOut(a, `${state.name} ages out of foster care and rents a small place of their own.`, {happy:-1});
 }
+// a year of rent and everyday bills in a place of one's own, at today's lifestyle
+function ownPlaceCost(){
+  const L = LIFESTYLES[state.lifestyle] || LIFESTYLES.comfortable, cum = state.econ.cumInflation, young = state.age < 26 && !hasRel('Partner');
+  return Math.round((13000 * cum * L.rent * (young || state.sharing ? 0.6 : 1) * (felon() ? 1.1 : 1) * placeRent() + 11000 * cum * L.mult * placeCol()) * (state.world.costMult || 1) * diff('cost') / 100) * 100;
+}
 function homeYear(a){
   if(a < 18 || state.movedOut || !parentsHome()) return false;
   if(state.homeChoice === 'home'){
@@ -15184,8 +15213,19 @@ function homeYear(a){
     if(a >= 30 && (state.homePushAge == null || a - state.homePushAge >= 4) && Math.random() < 0.5){
       const n = state.name, par = state.relationships.filter(r => r.type === 'Mother' || r.type === 'Father');
       state.homePushAge = a;
-      presentCustom(`${n}'s parents sit them down: at ${a}, it's time ${n} found a place of their own.`, [
-        {label:`Move out and rent a place (about ${fmt(startRent())} a year)`, run:() => { par.forEach(r => bump(r, 4)); moveOut(state.age, `${n} finally moves out of their parents' place and into an apartment of their own.`, {happy:4}); }},
+      // no income yet: the talk is about getting a job, not about moving out
+      if(!state.job && !state.business && !ED().program){
+        const job = hardTimesJob(), opts = [];
+        if(job) opts.push({label:`Take a steady job as ${aan(CAREERS[job.track][job.rank].title)} (${fmt(job.pay)} a year)`, run:() => {
+          const t = threadJob(job.track, job.rank); par.forEach(r => bump(r, 4));
+          pushEntry(state.age, `${n} takes a steady job as ${aan(t.title)}, starting at ${fmt(t.salary)}. Their parents are relieved.`, {happy:1}); }});
+        opts.push({label:'Promise to look harder', run:() => { par.forEach(r => bump(r, -4)); pushEntry(state.age, `${n} promises to look harder for work. Their parents have heard that before.`, {happy:-2}); }});
+        presentCustom(`${n}'s parents sit them down: at ${a}, ${n} needs to start earning a living.`, opts);
+        return true;
+      }
+      const cost = ownPlaceCost(), take = (state.flow && state.flow.incomeTotal) || 0;
+      presentCustom(`${n}'s parents sit them down: at ${a}, it's time ${n} found a place of their own.${take && cost > take ? ` On ${fmt(take)} a year, a place of their own would be a stretch.` : ''}`, [
+        {label:`Move out and rent a place (about ${fmt(cost)} a year with bills)`, run:() => { par.forEach(r => bump(r, 4)); moveOut(state.age, `${n} finally moves out of their parents' place and into an apartment of their own.`, {happy:4}); }},
         {label:'Ask to stay a while longer', run:() => { par.forEach(r => bump(r, -6)); pushEntry(state.age, `${n} talks their parents into letting them stay, but the patience is wearing thin.`, {happy:-2}); }},
       ]);
       return true;
@@ -15223,6 +15263,7 @@ function homeHtml(){
   let h = '<div class="plabel">Where you live</div><div class="invrow">';
   if(!state.movedOut) h += `<div class="owned">Living with your parents: no rent, you just chip in for groceries and bills.</div><div class="assetbuy"><button onclick="moveOutNow()" ${state.crime.prison ? 'disabled' : ''}>Move out and rent (about ${fmt(startRent())}/yr)</button></div>`;
   else if(own) h += `<div class="owned">Living in your own home: <b>${own.name}</b>.</div>`;
+  else if(state.sharing) h += `<div class="owned">Sharing an apartment with roommates, which keeps the rent down.</div><div class="assetbuy"><button onclick="leaveShared()">Get a place of your own (about ${fmt(state.flow && state.flow.housing ? state.flow.housing / 0.6 : 0)} a year in rent)</button></div>` + rentBuyHtml();
   else h += `<div class="owned">Renting${spouse ? ' with your spouse' : ''}. Rent is part of your yearly living costs.</div>` + rentBuyHtml() + (parentsHome() && !spouse ? `<div class="assetbuy"><button onclick="moveBackHome()" ${state.crime.prison ? 'disabled' : ''}>Move back in with your parents</button></div>` : canGoHome() ? `<div class="assetbuy"><button onclick="goHomeToParents()" ${moveBlock() || !canPay(Math.round(moveCost() * 0.4 / 50) * 50) ? 'disabled' : ''}>Move back to ${placeName(state.homeTown)} and live with your parents</button></div>` : '');
   return h + '</div>';
 }
@@ -15314,7 +15355,7 @@ function hireFamily(id){
   render();
 }
 function familyHires(){
-  return state.relationships.filter(r => ["Child","Spouse","Partner","Sibling"].includes(r.type) && r.age >= 16 && !r.familyBiz && !r.job && !r.inCollege);
+  return state.relationships.filter(r => ["Child","Spouse","Partner","Sibling"].includes(r.type) && r.age >= 16 && !r.familyBiz && !r.job && !r.runsBiz && !r.inCollege);
 }
 function profitChart(hist){
   if(hist.length < 2) return "";
@@ -15576,7 +15617,7 @@ const LIFESTYLES = {
 };
 // Living at home gets less cheap with age: parents expect more help with the bills, and rent once there's a paycheck.
 const homeShare = a => a < 23 ? 0.3 : Math.min(0.8, 0.3 + 0.05 * (a - 22));
-const homeRent = a => a >= 25 && state.job ? Math.round(13000 * state.econ.cumInflation * (a < 30 ? 0.3 : 0.55) * placeRent()) : 0;
+const homeRent = a => a >= 25 && state.job ? Math.round(Math.min(13000 * state.econ.cumInflation * (a < 30 ? 0.3 : 0.55) * placeRent(), state.job.salary * 0.2)) : 0;   // never more than a fifth of their pay
 // Spending grows with income: part of every dollar earned above a modest baseline goes on a bigger life (half as much while living at home).
 function creepCost(income, sp, home){
   const L = LIFESTYLES[state.lifestyle] || LIFESTYLES.comfortable, base = 25000 * state.econ.cumInflation * (sp ? 1.6 : 1);
@@ -15601,7 +15642,7 @@ function livingEstimate(){
   const f = state.flow || {}, earned = (f.salary || 0) + (f.spouse || 0) + (f.business || 0) + (f.rentals || 0) + (f.pension || 0);
   if(!state.movedOut && !sp){ liv = 11000 * cum * L.mult * homeShare(a) * PC + creepCost(earned, false, true); t = liv + homeRent(a); }
   else if(student) t = fullRide ? 0 : 9000 * cum * L.mult * (1 + PR) / 2;
-  else { liv = 11000 * cum * L.mult * (sp ? 1.6 : 1) * PC + creepCost(earned, sp, false); t = (own ? 0 : 13000 * cum * L.rent * (sp ? 1.3 : a < 26 && !hasRel('Partner') ? 0.6 : 1) * (felon() ? 1.1 : 1) * PR) + liv; }
+  else { liv = 11000 * cum * L.mult * (sp ? 1.6 : 1) * PC + creepCost(earned, sp, false); t = (own ? 0 : 13000 * cum * L.rent * (sp ? 1.3 : (a < 26 && !hasRel('Partner')) || state.sharing ? 0.6 : 1) * (felon() ? 1.1 : 1) * PR) + liv; }
   if(freezeOn()) t -= liv * FREEZE_CUT;
   t += kids * 8000 * cum * Math.sqrt(L.mult) * PC;
   if(state.insurance.health) t += 1200 * cum;
@@ -15689,7 +15730,7 @@ function yearlyFinances(a){
     } else if(student){
       flow.housing = fullRide ? 0 : Math.round(9000 * cum * L.mult * (1 + placeRent()) / 2);       // dorms, meal plans, shared apartments; a full ride includes room and board
     } else {
-      if(!ownsHome) flow.housing = Math.round(13000 * cum * L.rent * (spouse ? 1.3 : a < 26 && !hasRel('Partner') ? 0.6 : 1) * (felon() ? 1.1 : 1) * placeRent());   // young singles share with roommates; landlords charge felons more
+      if(!ownsHome) flow.housing = Math.round(13000 * cum * L.rent * (spouse ? 1.3 : (a < 26 && !hasRel('Partner')) || state.sharing ? 0.6 : 1) * (felon() ? 1.1 : 1) * placeRent());   // young singles share with roommates; landlords charge felons more
       flow.living = Math.round(11000 * cum * L.mult * (spouse ? 1.6 : 1) * placeCol()) + creepCost(income, !!spouse, false);   // food, transport, utilities, everything else, and more as income grows
     }
     const kidLoad = state.relationships.filter(r => r.type === 'Child' && r.age < 18).reduce((t, r) => t + (r.custody === 'shared' ? 0.5 : 1), 0);
@@ -15775,11 +15816,11 @@ function yearlyFinances(a){
   // a minor's shortfall is their parents' problem
   if(a < 18 && state.money < 0 && !jailed && state.relationships.some(r => r.type === 'Mother' || r.type === 'Father')) pushEntry(a, `${state.name}'s parents quietly cover the ${fmt(-state.money)} they owe.`, {money:-state.money, family:-2});
   // unpaid bills go to collections as a repayment plan; bankruptcy only when the debt truly outgrows income
-  if(a >= 18 && state.money <= -3000 * econ.cumInflation && !state.bankrupt){
+  if(a >= 18 && state.money <= -3000 * econ.cumInflation){
     const owed = Math.round(-state.money);
     const unsecured = owed + state.loans.filter(l => ['Personal','Collections','Business'].includes(l.type)).reduce((t, l) => t + l.balance, 0) + (state.creditCard ? state.creditCard.balance : 0);
     const yearlyIncome = Math.max(income, 30000 * econ.cumInflation);
-    if(unsecured < yearlyIncome * 1.5){
+    if(unsecured < yearlyIncome * 1.5 || state.hardAge === a){   // a year to act on the hard-times choice before bankruptcy
       const again = state.loans.some(l => l.type === 'Collections');
       state.money = 0;
       toCollections(owed);
@@ -15798,6 +15839,26 @@ function yearlyFinances(a){
   // years in a row of spending more than comes in, with nothing left to fall back on
   const cushion = state.money + state.savings + portfolioValue();
   state.shortRun = a >= 18 && !jailed && net < 0 && cushion < -net ? (state.shortRun || 0) + 1 : 0;
+  state.shortBig = state.shortRun > 0 && (income <= 0 || -net > 0.4 * expenses);    // a deep hole: no income, or far more going out than coming in
+  evictionYear(a, net, income);
+}
+// Bankrupt and still unable to pay the rent: the landlord won't wait. Family takes them in, or they end up sharing a place.
+function evictionYear(a, net, income){
+  const owns = state.assets.some(x => x.category === 'Homes' && !x.rental), spouse = hasRel('Spouse'), cum = state.econ.cumInflation;
+  if(state.sharing && (spouse || owns || !state.movedOut)) state.sharing = false;
+  else if(state.sharing && income > 0 && net > income * 0.25){ state.sharing = false; pushEntry(a, `With money coming in steadily again, ${state.name} moves out of the shared apartment and into a place of their own.`, {happy:4}); }
+  if(!state.bankrupt || !state.movedOut || owns || spouse || state.crime.prison || a < 18) return;
+  const owed = state.loans.filter(l => l.type === 'Collections').reduce((t, l) => t + l.balance, 0) - Math.min(0, state.money);
+  if(net >= 0 || owed < 5000 * cum) return;
+  if(state.money < 0){ toCollections(Math.round(-state.money)); state.money = 0; }
+  if(parentsHome()){
+    state.movedOut = false; state.homeChoice = 'home'; state.sharing = false;
+    state.relationships.forEach(r => { if(r.type === 'Mother' || r.type === 'Father') r.livingTogether = true; });
+    pushEntry(a, `Behind on rent with nowhere left to borrow, ${state.name} is evicted and moves back in with their parents.`, {happy:-6});
+  } else if(!state.sharing){
+    state.sharing = true;
+    pushEntry(a, `Behind on rent with nowhere left to borrow, ${state.name} is evicted and ends up sharing a cheaper apartment with roommates.`, {happy:-6});
+  }
 }
 
 // ---------- Social media: platforms, content, trends, offers, drama ----------
@@ -17682,18 +17743,27 @@ function freelanceGig(key){
   render();
 }
 
+// a line that isn't the same as last time for this kind of moment
+function freshLine(kind, list){
+  const L = state.ixLast = state.ixLast || {}, opts = list.filter(t => t !== L[kind]);
+  return L[kind] = pick(opts.length ? opts : list);
+}
 function study(){
   if(state.done.study) return;
   state.done.study = true;
   state.edu.gpa = clamp(state.edu.gpa + 6);
-  pushEntry(state.age, `${state.name} hits the books hard.`, {smarts: hasMyTrait('Wise') ? 5 : 3, happy:-1});
+  const a = state.age, col = !!state.edu.program;
+  const lines = a < 12 ? ['{n} hits the books hard.', '{n} practices their spelling words every night.', '{n} finishes every worksheet and asks for more.', '{n} reads ahead in the textbook, just because.', '{n} works through the times tables until they stick.']
+    : col ? ['{n} hits the books hard.', '{n} practically lives in the library this year.', '{n} goes to every office hour and every review session.', '{n} starts a study group that meets every week.', '{n} rewrites their lecture notes every night.']
+    : ['{n} hits the books hard.', '{n} studies late into the night before every test.', '{n} makes flashcards for everything.', '{n} trades weekend plans for extra study time.', '{n} asks for extra help after class and gets it.', '{n} puts their phone away and gets serious about schoolwork.'];
+  pushEntry(a, freshLine('study', lines).replace('{n}', state.name), {smarts: hasMyTrait('Wise') ? 5 : 3, happy:-1});
   render();
 }
 function skipClass(){
   if(state.done.skip) return;
   state.done.skip = true;
   state.edu.gpa = clamp(state.edu.gpa - 5);
-  pushEntry(state.age, `${state.name} skips class for the day.`, {happy:3});
+  pushEntry(state.age, freshLine('skip', ['{n} skips class for the day.', '{n} cuts class to hang out with friends.', '{n} fakes a cough and stays home.', '{n} sneaks out after attendance is taken.', '{n} spends the school day at the mall instead.']).replace('{n}', state.name), {happy:3});
   render();
 }
 function activateStudentLoan(){
@@ -19647,6 +19717,10 @@ function showGameOver(){
 // ---------- Consequences: big decisions start chains of events that play out over the years ----------
 // A thread remembers how it started and each turn it took; every step can branch, so the same first
 // decision can end in a fortune or in bankruptcy.
+function buylowDeal(){
+  const price = Math.round(inflR(240000, 1000) * state.housing.idx), down = Math.round(price * 0.4), r = Math.max(0.03, state.econ.rate + 0.015), loan = price * 2 - down;
+  return {price, down, pay: Math.round(loan * r / (1 - Math.pow(1 + r, -30)))};
+}
 const threads = () => state.threads || (state.threads = []);
 function seedThread(key, data, first, delay, step){
   const th = {id:'t' + (state.threadSeq = (state.threadSeq || 0) + 1), key, step: step || 'start', due: state.age + (delay === undefined ? 1 : delay), data: data || {}, start: state.age, path:[{age: state.age, text: first}]};
@@ -19692,11 +19766,14 @@ function hardTimesJob(){
   return best && best.pay > (j ? j.salary * 1.15 : 0) ? best : null;
 }
 function hardTimesYear(a){
-  if(a < 18 || a > 66 || state.crime.prison || ED().program || (state.shortRun || 0) < 2) return false;
-  if(state.hardAge != null && a - state.hardAge < 6) return false;
+  const run = state.shortRun || 0;
+  if(a < 18 || a > 66 || state.crime.prison || ED().program || run < 1 || (run < 2 && !state.shortBig)) return false;
+  if(state.hardAge != null && a - state.hardAge < (state.shortBig ? 3 : 6)) return false;
   const n = state.name, owns = state.assets.some(x => x.category === 'Homes' && !x.rental);
   const opts = [];
   if(state.movedOut && parentsHome() && !owns && !hasRel('Spouse')) opts.push({label:'Move back in with family', run:() => moveBackHome(true)});
+  if(state.movedOut && !owns && !hasRel('Spouse') && !hasRel('Partner') && a >= 26 && !state.sharing && state.flow && state.flow.housing > 0)
+    opts.push({label:`Find roommates to split the rent (saves about ${fmt(state.flow.housing * 0.4)} a year)`, run:() => { state.sharing = true; pushEntry(state.age, `${n} finds roommates and moves into a shared apartment to cut the rent.`, {happy:-2}); }});
   const job = hardTimesJob();
   if(job) opts.push({label:`Take a steady job as ${aan(CAREERS[job.track][job.rank].title)} (${fmt(job.pay)} a year)`, run:() => {
     const had = state.job && state.job.title, t = threadJob(job.track, job.rank);
@@ -19706,7 +19783,8 @@ function hardTimesYear(a){
   if(!opts.length) return false;
   state.hardAge = a;
   opts.push({label:'Keep going and hope it turns around', run:() => pushEntry(state.age, `${n} keeps going as they are and hopes next year is better.`, {happy:-1})});
-  return presentCustom(`${n} has spent more than they earned ${state.shortRun} years in a row and has nothing left to fall back on. Something has to change.`, opts) !== false;
+  const why = run >= 2 ? `has spent more than they earned ${run} years in a row` : state.flow && !(state.flow.incomeTotal > 0) ? 'has no income coming in' : 'is spending far more than they earn';
+  return presentCustom(`${n} ${why} and has nothing left to fall back on. Something has to change.`, opts) !== false;
 }
 // after a bankruptcy there is no room for anything but a strict budget
 function bankruptcyBudget(){
@@ -19978,7 +20056,7 @@ const CHAINS = {
       if(Math.random() < 0.3 + th.data.years * 0.12){
         if(!ask) return 'wait';
         const l = thRel(th);
-        const breakup = note => { endRelationship(p); endThread(th, note, 'bad'); };
+        const breakup = note => { endRelationship(p, {byThem:true}); endThread(th, note, 'bad'); };   // found out, they are the one who leaves
         const opts = [
           {label: 'Confess and beg forgiveness', run: () => {
             if(Math.random() < 0.35 + p.closeness / 250){ const c = inflR(3000, 100); pay(c); bump(p, -25); pushEntry(a, `${p.name} agrees to couples counseling. Trust will take years to rebuild.`, {happy:-6, money: 0}); endThread(th, 'Confessed, and they stayed together', 'mixed'); }
@@ -21013,7 +21091,7 @@ const CROSSROADS = [
         seedThread('xr', {kind:'abroad', place, rel:p.id, who:p.name}, `Moved to ${place} with ${p.name}`, rint(1, 3), 'abroad');
       }},
       {label:'Stay, and hope it survives', pros:['keep your life as it is'], cons:[`${p.name} may not wait`], run:() => {
-        if(Math.random() < 0.5){ pushEntry(a, `${p.name} takes the job in ${place} anyway, and the relationship can't survive the distance.`, {happy:-6}); endRelationship(p); }
+        if(Math.random() < 0.5){ pushEntry(a, `${p.name} takes the job in ${place} anyway, and the relationship can't survive the distance.`, {happy:-6}); endRelationship(p, {byThem:true, quiet:true}); }
         else { bump(p, -25); pushEntry(a, `${p.name} turns the job down for ${state.name}, but something between them has shifted.`, {happy:-3}); }
       }},
     ]);
@@ -21071,7 +21149,7 @@ const CROSSROADS = [
   {key:'firstlove', min:35, max:65, cond:() => hasRel('Spouse') && state.relationships.length < 58, run(a){
     const sp = state.relationships.find(r => r.type === 'Spouse'), lg = rollGender(), name = freeName(lg);
     return presentCrossroads('A first love returns', `${name}, ${state.name}'s first love, is back in town, single, and says they never stopped thinking about ${state.name}. ${state.name} is married to ${sp.name}.`, [
-      {label:`Leave ${sp.name} for ${name}`, pros:['the love that got away', 'a second chance'], cons:[`a painful divorce from ${sp.name}`, 'half your cash and savings', 'the kids may resent it'], run:() => {
+      {label:`Leave ${sp.name} for ${name}`, pros:['the love that got away', 'a second chance'], cons:[`a painful divorce from ${sp.name}`, sp.prenup ? `about ${fmt(divorceEstimate(sp))}, thanks to the prenup` : `about ${fmt(divorceEstimate(sp))}: half of what you own together`, 'the kids may resent it'], run:() => {
         endRelationship(sp); bondDelta(['Child'], -10);
         const l = newRel('Partner', {age: clampAge(a + rint(-2, 2)), closeness:80, origin:'your first love', gender:lg, name});
         pushEntry(a, `${state.name} leaves ${sp.name} and starts over with ${name}.`, {happy:6});
@@ -21134,7 +21212,7 @@ const CROSSROADS = [
       }},
     ]);
   }},
-  {key:'sail', min:40, max:62, cond:() => !worldHas('pandemic') && !notCareer(state.job) && netWorth() / state.econ.cumInflation >= 300000, run(a){
+  {key:'sail', min:40, max:62, cond:() => !worldHas('pandemic') && !notCareer(state.job) && netWorth() / state.econ.cumInflation >= 300000 && state.money + state.savings + portfolioValue() >= 2 * Math.round(inflR(70000, 1000) * newsFor('sail').mult), run(a){   // the boat, and two years without a salary
     const cost = Math.round(inflR(70000, 1000) * newsFor('sail').mult), j = state.job;
     return presentCrossroads('Sail around the world?', `${state.name} could quit as ${j.title}, buy a sailboat and spend two years sailing around the world. It would cost about ${fmt(cost)}.`, [
       {label:'Quit and set sail', pros:['the adventure of a lifetime', 'see the world'], cons:[`${fmt(cost)}`, `give up a ${fmt(j.salary)} salary`, 'a hard return to work'], run:() => {
@@ -21161,7 +21239,7 @@ const CROSSROADS = [
       }},
     ]);
   }},
-  {key:'retrain', news:true, min:25, max:55, cond:() => worldHas('ai') && !notCareer(state.job) && state.job.track !== 'Technology' && trackOpen('Technology') && !recordBlocks('Technology'), run(a){
+  {key:'retrain', news:true, min:25, max:55, cond:() => worldHas('ai') && !notCareer(state.job) && state.job.track !== 'Technology' && trackOpen('Technology') && !recordBlocks('Technology') && state.money + state.savings >= inflR(12000, 500), run(a){
     const j = state.job, cost = inflR(12000, 500);
     return presentCrossroads('Retrain for the AI age?', `AI is transforming ${j.track.toLowerCase()}. A bootcamp could retrain ${state.name} for a job in technology for ${fmt(cost)}.`, [
       {label:'Retrain in tech', pros:['a future-proof career', 'higher pay over time'], cons:[`${fmt(cost)} for the course`, `leave ${j.title} behind`], run:() => {
@@ -21182,8 +21260,11 @@ const CROSSROADS = [
       {label:'Stay home', pros:['stay safe with the people you love'], cons:['watch others go in your place'], run:() => pushEntry(a, `${state.name} stays home as friends ship out.`, {happy:-3})},
     ]);
   }},
-  {key:'buylow', news:true, min:25, max:70, cond:() => worldHas('housingcrash') && state.money + state.savings >= inflR(60000, 1000) && !state.bankrupt && state.creditScore >= 600, run(a){
-    const price = Math.round(inflR(240000, 1000) * state.housing.idx), down = Math.round(price * 0.4);
+  {key:'buylow', news:true, min:25, max:70, cond:() => { if(!worldHas('housingcrash') || state.bankrupt || state.creditScore < 600) return false;
+    // only for someone who can put the money down and carry two mortgages until the tenants move in
+    const {down, pay} = buylowDeal(), earn = ((state.flow && state.flow.incomeTotal) || 0);
+    return state.money + state.savings >= down + pay && earn >= pay * 2; }, run(a){
+    const {price, down} = buylowDeal();
     return presentCrossroads('Buy in the crash?', `The housing market has crashed. Foreclosed houses are selling for ${fmt(price)} each. ${state.name} could buy two as rentals, ${fmt(down)} down.`, [
       {label:'Buy two houses while they\'re cheap', pros:['buy at the bottom', 'rental income for life'], cons:[`${fmt(down)} down and two mortgages`, 'prices could fall further'], run:() => {
         pay(down); const ids = [];
@@ -21297,7 +21378,7 @@ CHAINS.xr = {
   nobaby(th, a){
     const p = thRel(th);
     if(!p) return endThread(th, 'The relationship ended anyway', 'mixed');
-    if(Math.random() < 0.35){ pushEntry(a, `${p.name} realizes they can't give up on having children and leaves.`, {happy:-10}); endRelationship(p); return endThread(th, `${p.name} left to have a family`, 'bad'); }
+    if(Math.random() < 0.35){ pushEntry(a, `${p.name} realizes they can't give up on having children and leaves.`, {happy:-10}); endRelationship(p, {byThem:true, quiet:true}); return endThread(th, `${p.name} left to have a family`, 'bad'); }
     bump(p, 6); pushEntry(a, `${state.name} and ${p.name} build a full life together, just the two of them.`, {happy:4}); endThread(th, 'A full life, just the two of them', 'good');
   },
   witness(th, a){
@@ -22466,19 +22547,22 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-01-money-marriage', title:'Money and marriage update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-01-hard-times', title:'Hard times update', date:'December 2026', groups:[
   ['Improvements', [
-    ['💸', 'Spending now grows with income. The more you earn, the more goes on everyday life, and how much depends on your lifestyle: Frugal keeps the most, Luxury the least. Big earners no longer pile up fortunes just by living like students.'],
-    ['🏠', 'Living with your parents gets pricier with age. Your share of the bills grows through your twenties, and once you have a job, your parents start charging rent from 25.'],
-    ['🚪', 'From 30, your parents may sit you down and ask you to find a place of your own. You can move out or ask to stay a while longer, which they won\'t love.'],
-    ['⚖️', 'Divorce now splits everything, not just cash: investments, retirement savings and the equity in your home. If you can\'t cover your ex\'s half of the house, a loan makes up the difference. The divorce confirmation shows roughly what it will cost.'],
-    ['📝', 'You can ask a partner for a prenup. Close partners are more likely to agree; asking can sting either way. With a prenup, a divorce costs a small slice of your cash instead of half of everything.'],
-    ['👨‍👧', 'Divorcing with young kids now means shared custody and child support. The higher earner pays the other, based on the income gap and the number of kids, until the youngest turns 18.'],
-    ['💔', 'Partners and spouses can now leave you. If someone warns you the relationship is in trouble and things don\'t get better, they may break up with you or file for divorce.'],
-    ['👥', 'Relationships show shared custody and a signed prenup. The Bank\'s "Last year\'s money" shows child support paid or received.'],
+    ['🆘', 'When money runs out, help comes sooner. One really bad year (no income, or spending far more than you earn) is now enough to bring the "something has to change" choice, and it can come back sooner if things stay bad.'],
+    ['🛋️', 'New hard-times option: find roommates to split the rent and save about 40%. The Home section shows when you\'re sharing, with a button to get a place of your own again. Once money is coming in steadily again, you move out on your own.'],
+    ['🔑', 'Falling behind on rent while bankrupt now gets you evicted. You move back in with your parents if they\'re around, or into a cheaper shared apartment if not.'],
+    ['👪', 'Your parents\' rent is never more than a fifth of your pay. At 30 with no job, their talk is about finding work, not moving out, and you can take a steady job on the spot. With a job, the move-out option shows what a place of your own would really cost.'],
+    ['👨‍👧', 'Child support follows the incomes. If the paying parent loses their job or the other gets a big raise, it is recalculated, and who pays can switch.'],
+    ['🏘️', 'Big decisions are only offered when you can afford them. Buying houses in a crash needs the down payment and enough income for the mortgages. Sailing around the world and retraining need the money up front.'],
+    ['📚', 'Studying, skipping class and clear checkups have more ways to go, so the same lines come up less often.'],
   ]],
   ['Fixes', [
-    ['📅', 'A flaky friend cancelling plans has more ways to go, so the same line no longer comes up twice in a row.'],
+    ['🔁', 'Fixed a loop where some broke characters went bankrupt again every four years. Debts now go to collections even while bankrupt.'],
+    ['🕊️', '"Financially Free" now counts loan payments as a cost of living, and is no longer reached while overdrawn.'],
+    ['🩺', 'Depression, anxiety and pneumonia are diagnosed less often. They were coming up far too often.'],
+    ['💼', 'A child who takes over the family business now leaves their old job, instead of getting promoted there too.'],
+    ['💔', 'When a partner leaves after an affair, the life story now says they broke up with you. Divorce estimates mention the prenup when there is one.'],
   ]],
 ]};
 function whatsNewHtml(){
