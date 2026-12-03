@@ -12803,7 +12803,15 @@ function divorceSettle(r){
   if(owe > 0){
     const fromSav = Math.min(Math.max(0, state.savings), owe); state.savings -= fromSav; owe -= fromSav;
     const fromCash = Math.min(Math.max(0, state.money), owe); state.money -= fromCash; owe -= fromCash;
-    if(owe > 0){ loan = owe; takeLoan('Personal', owe, 10, Math.max(0.05, state.econ.rate + 0.03)); }
+    if(owe > 0){
+      // the rest comes from refinancing the house over 30 years, not a short personal loan nobody could keep up with
+      loan = owe;
+      const home = state.assets.filter(x => x.category === 'Homes' && !x.rental).sort((p, q) => q.value - p.value)[0];
+      const m = home && state.loans.find(l => l.type === 'Mortgage' && l.assetId === home.id), apr = Math.max(0.03, state.econ.rate + 0.015);
+      if(m){ m.balance += owe; m.principal += owe; m.apr = apr; m.term = m.yearsLeft = 30; m.yearlyPayment = Math.round(loanPay(m.balance, apr, 30)); m.missedRun = 0; }
+      else if(home) takeLoan('Mortgage', owe, 30, apr, {assetId:home.id});
+      else takeLoan('Personal', owe, 10, Math.max(0.05, state.econ.rate + 0.03));
+    }
     cut += half(homeEquity());
   }
   return {cut: Math.round(cut), loan};
@@ -12843,7 +12851,7 @@ function endRelationship(r, opts){
   if(r.type === "Spouse"){
     const {cut, loan} = divorceSettle(r), kids = setCustody(r);
     bondDelta(["Child"], -8);
-    const borrowed = loan ? `, ${fmt(loan)} of it borrowed to buy out their half of the house` : '';
+    const borrowed = loan ? `, ${fmt(loan)} of it borrowed against the house to buy out their half` : '';
     let text;
     if(r.prenup) text = `${o.byThem ? r.name + ' files for divorce' : n + ' divorces ' + r.name}. Thanks to the prenup, ${r.name} leaves with just ${fmt(cut)}.`;
     else if(o.byThem) text = `${r.name} files for divorce${cut > 0 ? ' and walks away with ' + fmt(cut) + ' in the settlement' + borrowed : ''}.`;
@@ -15939,6 +15947,13 @@ function yearlyFinances(a){
       adjustCredit(-25);
       pushEntry(a, again ? `${state.name} falls behind again, and another ${fmt(owed)} is added to the collections plan.` : `${state.name} falls behind on bills, and ${fmt(owed)} goes to collections on a five-year repayment plan.`, {happy:-4});
     }
+  }
+  // before bankruptcy, property with enough equity to clear the hole is sold (investment property first)
+  if(a >= 18 && !jailed && state.money <= -20000 * econ.cumInflation && !state.bankrupt){
+    const owed = Math.round(-state.money), eq = x => x.value * 0.95 - state.loans.filter(l => l.assetId === x.id).reduce((t, l) => t + l.balance, 0);
+    const prop = state.assets.filter(x => (x.category === 'Real Estate' || x.category === 'Homes') && eq(x) >= owed)
+      .sort((p, q) => (q.category === 'Real Estate' || !!q.rental) - (p.category === 'Real Estate' || !!p.rental) || eq(p) - eq(q))[0];
+    if(prop){ sellAssetFor(prop.id, prop.value); pushEntry(a, `Deep in debt, ${state.name} sells the ${prop.name} to stay out of bankruptcy. It clears ${fmt(owed)} in unpaid bills, with ${fmt(Math.max(0, state.money))} left over.`, {happy:-6}); }
   }
   if(state.money <= -20000 * econ.cumInflation && !state.bankrupt){
     state.creditCard = null;
