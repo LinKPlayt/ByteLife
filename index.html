@@ -3173,7 +3173,7 @@ const CHOICE_EVENTS = [
   [18,80,n=>`${n}'s new neighbor plays loud music every night.`,
     {label:'Knock and ask nicely', risk:0.6, win:{happy:4,friends:2}, lose:{happy:-3}, winText:'They turn it down and invite {n} to the next party.', loseText:'Nothing changes.'},
     {label:'Call the landlord or the police', delta:{happy:1}}],
-  [18,80,n=>`${n} sees a coworker steal from the register.`,
+  [18,80,n=>`${n} sees a coworker stealing from work.`,
     {label:'Report it', delta:{happy:1,friends:-3}},
     {label:'Talk to them privately', risk:0.6, win:{happy:4,friends:3}, lose:{happy:-4}, winText:'They put it back and thank {n}.', loseText:'They deny it and avoid {n} for months.'},'job',1,
     {label:'Mind your own business', delta:{happy:-2}}],
@@ -3249,6 +3249,7 @@ const COND = {
   partner:()=>hasRel('Partner','Spouse'), spouse:()=>hasRel('Spouse'), single:()=>!hasRel('Partner','Spouse'),
   kids:()=>hasRel('Child'), minorKid:()=>state.relationships.some(r => r.type === 'Child' && r.age < 18), golden:()=>state.relationships.some(r => r.type === 'Spouse' && r.marriedAge != null && state.age - r.marriedAge >= 50), youngKid:()=>state.relationships.some(r => r.type === 'Child' && r.age >= 5 && r.age <= 17), teenKid:()=>state.relationships.some(r => r.type === 'Child' && r.age >= 15 && r.age <= 19), adultKid:()=>state.relationships.some(r => r.type === 'Child' && r.age >= 20), grandkids:()=>hasRel('Grandchild'), parents:()=>hasRel('Mother','Father'), sibling:()=>hasRel('Sibling'),
   friends:()=>hasRel('Friend'), tenured:()=>!!state.job && !['Military', 'Politics'].includes(state.job.track) && state.job.years >= 5 && !state.crime.prison,
+  tight:()=>{ const F = state.flow || {}; return (F.incomeTotal || 0) < 1.25 * ((F.housing || 0) + (F.living || 0) + (F.kids || 0) + (F.insurance || 0)); },
   home:()=>state.assets.some(x => x.category === 'Homes'), homeins:()=>!!state.insurance.home, noHomeIns:()=>!state.insurance.home, car:()=>drives(), nocar:()=>!drives(), learner:()=>['none', 'permit'].includes(lic().status), athome:()=>!state.seniorHome, inhome:()=>!!state.seniorHome, traveler:()=>!!state.travel && state.travel.trips >= 3,
   landlord:()=>state.assets.some(x => x.category === 'Real Estate'),
   renter:()=>state.age >= 20 && !state.assets.some(x => x.category === 'Homes'),
@@ -3625,7 +3626,8 @@ const BANK = [
   E(60,110,"{n} discovers that retirement is busier than expected",[["and loves not having a schedule",{happy:7}],["and misses having a purpose to get up for",{happy:-3}]],"retired"),
   E(60,110,"{n} picks up a small part-time gig",[["and earns pocket money doing something enjoyable",{money:1200,happy:4}]],"retired"),
   E(60,110,"{n} takes a long, slow vacation on the pension",[["and returns relaxed",{happy:8,health:2,money:-1800}]],"retired&afford"),
-  E(60,110,"{n} budgets carefully on a fixed income",[["and keeps everything comfortably in order",{smarts:2,happy:2}],["and has to skip a few small luxuries",{happy:-3}]],"retired"),
+  E(60,110,"{n} budgets carefully on a fixed income",[["and keeps everything comfortably in order",{smarts:2,happy:2}]],"retired"),
+  E(60,110,"{n} budgets carefully on a fixed income",[["and has to skip a few small luxuries",{happy:-3}]],"retired&tight"),
   E(55,110,"{n} and their spouse celebrate a golden anniversary",[["and renew their vows in the garden",{partner:9,happy:11,family:4}]],"golden",0.5),
   // more everyday moments
   E(4,8,'{n} loses a first tooth',[['and finds a coin under the pillow',{happy:3}],['and swallows it by accident',{happy:-1}]]),
@@ -14438,23 +14440,24 @@ function legalYear(a){
     const owe = x => Math.round(x * (1 - covered));
     const fee = inflR(6000, 100);
     const what = {car:"a driver sues after a crash", biz:"a customer sues the business", landlord:"a former landlord sues over damages"}[kind];
+    const suit = {car:"the crash lawsuit", biz:"the customer's lawsuit", landlord:"the former landlord's lawsuit"}[kind];
     presentCustom(`${n} is being sued: ${what}, claiming ${fmt(claim)}.${covered ? " Auto insurance will cover most of it." : ""}`, [
-      {label:`Settle for ${fmt(owe(claim / 2))}`, run:() => pushEntry(state.age, `${n} settles the lawsuit for ${fmt(owe(claim / 2))}.`, {money:-owe(claim / 2), happy:-2})},
+      {label:`Settle for ${fmt(owe(claim / 2))}`, run:() => pushEntry(state.age, `${n} settles ${suit} for ${fmt(owe(claim / 2))}.`, {money:-owe(claim / 2), happy:-2})},
       {label:`Fight it in court (${fmt(fee)} in legal fees)`, run:() => {
-        if(Math.random() < 0.5 + state.stats.smarts / 400) pushEntry(state.age, `${n} wins the lawsuit, though the legal bills sting.`, {money:-fee, happy:4});
-        else pushEntry(state.age, `${n} loses the lawsuit and must pay ${fmt(owe(claim))} plus legal fees.`, {money:-(owe(claim) + fee), happy:-6});
+        if(Math.random() < 0.5 + state.stats.smarts / 400) pushEntry(state.age, `${n} fights ${suit} in court and wins, though the legal bills sting.`, {money:-fee, happy:4});
+        else pushEntry(state.age, `${n} fights ${suit} in court and loses, owing ${fmt(owe(claim))} plus legal fees.`, {money:-(owe(claim) + fee), happy:-6});
       }},
-      {label:"Ignore it", run:() => { adjustCredit(-40); pushEntry(state.age, `${n} ignores the lawsuit and loses by default, owing ${fmt(owe(claim * 1.2))}.`, {money:-owe(claim * 1.2), happy:-4}); }},
+      {label:"Ignore it", run:() => { adjustCredit(-40); pushEntry(state.age, `${n} ignores ${suit} and loses by default, owing ${fmt(owe(claim * 1.2))}.`, {money:-owe(claim * 1.2), happy:-4}); }},
     ]);
   } else {
-    const why = pick(["is injured by a faulty product", "slips on an unmarked wet floor in a store", "is hurt by a neighbor's negligence"]);
+    const [why, about] = pick([["is injured by a faulty product", "a faulty product"], ["slips on an unmarked wet floor in a store", "a fall on a store's wet floor"], ["is hurt by a neighbor's negligence", "a neighbor's negligence"]]);
     const award = inflR(rint(20, 250) * 1000, 1000);
     presentCustom(`${n} ${why}. A lawyer offers to take the case for a third of any winnings.`, [
       {label:"Sue", run:() => {
-        if(Math.random() < 0.5){ const got = Math.round(award * 2 / 3); pushEntry(state.age, `${n} wins the case and takes home ${fmt(got)} after the lawyer's cut.`, {money:got, happy:8}); }
-        else pushEntry(state.age, `${n} loses the case, but owes the lawyer nothing.`, {happy:-3});
+        if(Math.random() < 0.5){ const got = Math.round(award * 2 / 3); pushEntry(state.age, `${n} sues over ${about}, wins, and takes home ${fmt(got)} after the lawyer's cut.`, {money:got, happy:8}); }
+        else pushEntry(state.age, `${n} sues over ${about} and loses, though the lawyer takes nothing.`, {happy:-3});
       }},
-      {label:"Let it go", run:() => pushEntry(state.age, `${n} decides it isn't worth a fight.`, {})},
+      {label:"Let it go", run:() => pushEntry(state.age, `${n} decides a lawsuit over ${about} isn't worth the fight.`, {})},
     ]);
   }
   return true;
@@ -14830,6 +14833,21 @@ function loansYear(a){
     // older saves can hold a payment too small to clear the loan in the years left
     l.yearlyPayment = loanDue(l);
     const due = Math.min(l.yearsLeft <= 1 ? Infinity : l.yearlyPayment, l.balance + interest);
+    // student loans that can't be paid in full move to an income-driven plan: a tenth of income above a basic allowance, forgiven after 20 years
+    if(l.type === 'Student' && state.money + state.savings < due){
+      const inc = Math.max(0, (state.flow && state.flow.incomeTotal) || 0), idr = Math.min(due, Math.max(0, Math.round((inc - 22500 * state.econ.cumInflation) * 0.1)));
+      if(state.money + state.savings >= idr){
+        if(idr){ ensureCash(idr); state.money -= idr; if(state.flow) state.flow.loans += idr; }
+        l.balance = Math.max(0, l.balance + interest - idr);
+        if(!l.idr) pushEntry(a, `${state.name} can't keep up with the full student loan payments, so they switch to an income-driven plan: ${idr ? fmt(idr) + ' this year' : 'nothing while their income is this low'}. The balance keeps growing in the meantime.`, {happy:-1});
+        l.idr = (l.idr || 0) + 1; l.missedRun = 0;
+        if(l.idr >= 20 && l.balance > 1){
+          state.loans = state.loans.filter(x => x.id !== l.id);
+          pushEntry(a, `After 20 years on an income-driven plan, ${state.name}'s remaining student debt of ${fmt(l.balance)} is forgiven.`, {happy:8});
+        }
+        return;
+      }
+    }
     if(ensureCash(due)){
       state.money -= due;
       if(state.flow) state.flow.loans += due;
@@ -14871,7 +14889,7 @@ const LOAN_WORDS = {Collections:'collections debt', Personal:'personal loan', St
 function toCollections(amt){
   const prev = state.loans.find(y => y.type === 'Collections');
   if(prev){ prev.balance += amt; prev.principal += amt; prev.yearsLeft = 5; prev.yearlyPayment = Math.round(loanPay(prev.balance, prev.apr, 5)); }
-  else takeLoan('Collections', amt, 5, 0.16, {});
+  else takeLoan('Collections', amt, 5, 0.16, {startAge: state.age + 1});   // the first payment is due next year
 }
 // The lender sells what the loan was for at auction; what that doesn't cover moves to collections.
 function repossess(a, l){
@@ -16593,7 +16611,17 @@ function programYear(a){
       let sl = state.loans.find(l => l.type === 'Student' && l.deferred);
       if(!sl) sl = takeLoan('Student', 0, 10, Math.max(0.045, state.econ.rate - 0.005), {deferred:true});
       sl.principal += tuition; sl.balance += tuition;
-    } else if(e.financeMethod === 'cash') applyDelta({money:-tuition});
+    } else if(e.financeMethod === 'cash'){
+      // what can't be paid from cash and savings goes on student loans instead of to collections
+      const have = Math.max(0, Math.floor(state.money + state.savings)), short = Math.max(0, tuition - have);
+      if(have){ const take = Math.min(tuition, have); ensureCash(take); state.money -= take; }
+      if(short){
+        let sl = state.loans.find(l => l.type === 'Student' && l.deferred);
+        if(!sl) sl = takeLoan('Student', 0, 10, Math.max(0.045, state.econ.rate - 0.005), {deferred:true});
+        sl.principal += short; sl.balance += short;
+        pushEntry(a, `${n} can't cover all of this year's tuition, so ${fmt(short)} goes on student loans.`, {});
+      }
+    }
   }
   if(p.stipend) applyDelta({money: inflR(p.stipend, 100)});
   e.gpa = clamp(e.gpa + (state.stats.smarts - 55) / 12 + (Math.random() * 8 - 4));
