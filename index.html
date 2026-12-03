@@ -22614,22 +22614,18 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-01-hard-times', title:'Hard times update', date:'December 2026', groups:[
-  ['Improvements', [
-    ['🆘', 'When money runs out, help comes sooner. One really bad year (no income, or spending far more than you earn) is now enough to bring the "something has to change" choice, and it can come back sooner if things stay bad.'],
-    ['🛋️', 'New hard-times option: find roommates to split the rent and save about 40%. The Home section shows when you\'re sharing, with a button to get a place of your own again. Once money is coming in steadily again, you move out on your own.'],
-    ['🔑', 'Falling behind on rent while bankrupt now gets you evicted. You move back in with your parents if they\'re around, or into a cheaper shared apartment if not.'],
-    ['👪', 'Your parents\' rent is never more than a fifth of your pay. At 30 with no job, their talk is about finding work, not moving out, and you can take a steady job on the spot. With a job, the move-out option shows what a place of your own would really cost.'],
-    ['👨‍👧', 'Child support follows the incomes. If the paying parent loses their job or the other gets a big raise, it is recalculated, and who pays can switch.'],
-    ['🏘️', 'Big decisions are only offered when you can afford them. Buying houses in a crash needs the down payment and enough income left over after living costs to carry the mortgages. Sailing around the world and retraining need the money up front.'],
-    ['📚', 'Studying, skipping class and clear checkups have more ways to go, so the same lines come up less often.'],
+const UPDATE_NOTES = {id:'2027-01-later-life', title:'Later life update', date:'December 2026', groups:[
+  ['Improvements',[
+    'Retirement communities and assisted living are now real places to live, with a yearly fee that replaces rent and covers meals.',
+    'Assisted living adds daily care: staff catch health problems early and aging slows down.',
+    'When savings run out in assisted living, the state covers most of the care instead of sending you into debt.',
+    'Neighbors at a retirement community can become new friends.',
+    'Senior living can be chosen any time from the Home panel from age 62, and you can move out again.',
   ]],
-  ['Fixes', [
-    ['🔁', 'Fixed a loop where some broke characters went bankrupt again every four years. Debts now go to collections even while bankrupt.'],
-    ['🕊️', '"Financially Free" now counts loan payments as a cost of living, and is no longer reached while overdrawn or owing collections.'],
-    ['🩺', 'Depression, anxiety and pneumonia are diagnosed less often. They were coming up far too often.'],
-    ['💼', 'A child who takes over the family business now leaves their old job, instead of getting promoted there too.'],
-    ['💔', 'When a partner leaves after an affair, the life story now says they broke up with you. Divorce estimates mention the prenup when there is one.'],
+  ['Fixes',[
+    'Senior living offers now show the real yearly cost.',
+    'A retirement community you can no longer afford ends with a move to a small apartment.',
+    'Obituaries for people who die in their late 50s or 60s no longer say they passed peacefully after a good life.',
   ]],
 ]};
 function whatsNewHtml(){
