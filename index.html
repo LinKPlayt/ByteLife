@@ -22663,18 +22663,25 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-01-later-life', title:'Later life update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-02-fair-shake', title:'Fair shake update', date:'December 2026', groups:[
   ['Improvements',[
-    ['🏡', 'Retirement communities and assisted living are now real places to live, with a yearly fee that replaces rent and covers meals.'],
-    ['🩺', 'Assisted living adds daily care: staff catch health problems early and aging slows down.'],
-    ['🤝', 'When savings run out in assisted living, the state covers most of the care instead of sending you into debt.'],
-    ['🃏', 'Neighbors at a retirement community can become new friends.'],
-    ['🔑', 'Senior living can be chosen any time from the Home panel from age 62, and you can move out again.'],
+    ['🎓', "Student loans you can't pay in full move to an income-driven plan: a tenth of what you earn above a basic allowance, with what's left forgiven after 20 years."],
+    ['🏫', "Paying for college with cash no longer sends you to collections when the money runs short. What you can't cover goes on student loans."],
+    ['👩‍🎓', "Your child's college decision now always reaches you. If you don't answer it, they take a gap year and ask again."],
+    ['💪', 'Young adults in poor health slowly recover with time.'],
+    ['😮‍💨', 'Work stress hurts your health less after a real break, and less again if you exercise.'],
+    ['🩺', 'A checkup in poor health now names what is dragging you down, instead of reading as all clear.'],
+    ['⭐', 'Milestones like a first tooth, learning to ride a bike or a first gray hair happen only once in a life.'],
   ]],
   ['Fixes',[
-    ['🏷️', 'Senior living offers now show the real yearly cost.'],
-    ['📦', 'A retirement community you can no longer afford ends with a move to a small apartment.'],
-    ['🕯️', 'Obituaries for people who die in their late 50s or 60s no longer say they passed peacefully after a good life.'],
+    ['🆘', 'The hard-times offer no longer appears after a new job already covers the bills.'],
+    ['🌊', 'A flooded basement is paid by home insurance if you have it.'],
+    ['🔒', 'Your home can only be broken into once a year.'],
+    ['📬', 'A new collections debt is first due the next year, not the year it starts.'],
+    ['👵', 'Wealthy retirees no longer skip small luxuries to make a fixed income stretch.'],
+    ['⚖️', 'Lawsuit outcomes now say what the case was about.'],
+    ['🧒', 'Preschool comes up at ages 3 to 4, and braces come up once.'],
+    ['🧾', "Seeing a coworker steal now fits any job, not just a shop's register."],
   ]],
 ]};
 function whatsNewHtml(){
