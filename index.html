@@ -12517,7 +12517,7 @@ function haveChild(id){
 }
 function breakUp(id, ok){
   const r = findRel(id); if(!r || (r.type !== "Partner" && r.type !== "Spouse")) return;
-  if(ok !== true) return askConfirm(r.type === "Spouse" ? `Divorce ${r.name}? They will take half of your cash and savings.` : `Break up with ${r.name}?`, r.type === "Spouse" ? "Divorce" : "Break up", () => breakUp(id, true));
+  if(ok !== true) return askConfirm(r.type === "Spouse" ? `Divorce ${r.name}? ${r.prenup ? 'With the prenup, they would take about ' + fmt(divorceEstimate(r)) + '.' : 'They would take half of what you own together: about ' + fmt(divorceEstimate(r)) + ' in cash, savings, investments, retirement savings and home equity.'}${state.relationships.some(k => k.type === 'Child' && k.age < 18) ? ' The kids would split their time between you.' : ''}` : `Break up with ${r.name}?`, r.type === "Spouse" ? "Divorce" : "Break up", () => breakUp(id, true));
   endRelationship(r);
   render();
 }
@@ -12649,13 +12649,17 @@ function parentYear(r, a, moments){
 function loveYear(a, moments){
   const n = state.name, p = state.relationships.find(r => LOVE.includes(r.type));
   if(!p) return;
+  if(p.closeness >= 40) p.ultAge = null;
+  // after a warning that changed nothing, a partner or spouse can walk out on their own
+  if(p.ultAge != null && a > p.ultAge && a - p.ultAge <= 4 && p.closeness < 22 && Math.random() < 0.45){ endRelationship(p, {byThem:true}); return; }
   if(p.closeness < 28 && Math.random() < 0.3){
+    const warned = run => () => { p.ultAge = state.age; run(); };
     const c = inflR(300, 10), opts = [];
-    if(canPay(c)) opts.push({label:`Go to counseling together (${fmt(c)})`, run:() => { pay(c); bump(p, rint(12, 20)); pushEntry(state.age, `${n} and ${p.name} start counseling and begin to talk again.`, {happy:2}); }});
-    opts.push({label:"Promise to do better", run:() => {
+    if(canPay(c)) opts.push({label:`Go to counseling together (${fmt(c)})`, run:warned(() => { pay(c); bump(p, rint(12, 20)); pushEntry(state.age, `${n} and ${p.name} start counseling and begin to talk again.`, {happy:2}); })});
+    opts.push({label:"Promise to do better", run:warned(() => {
       if(Math.random() < 0.5){ bump(p, 10); pushEntry(state.age, `${n} promises ${p.name} things will change, and means it.`, {happy:2}); }
       else { bump(p, -5); pushEntry(state.age, `${n} promises ${p.name} things will change. ${p.name} has heard it before.`, {happy:-2}); }
-    }});
+    })});
     opts.push({label:"End it", run:() => endRelationship(p)});
     moments.push({w:3, prompt:`${p.name} tells ${n} that things have to change, or it is over.`, opts});
   } else if(p.type === "Partner" && p.closeness >= 65 && state.age >= 20 && Math.random() < 0.12){
@@ -12751,15 +12755,80 @@ function renameRel(r, nm, t){
     state.log.forEach(e => { if(e.age === t.born || e.age === state.age) e.text = e.text.replace(re, nm); });
   } else pushEntry(state.age, `${state.name} changes ${relLabel(r) === 'child' ? 'their child' : 'their ' + relLabel(r)}'s name from ${old} to ${nm}.`, {});
 }
-function endRelationship(r){
-  const n = state.name;
+// What a divorce would hand the spouse: half of cash, savings, investments, retirement savings and home equity, or a small sum with a prenup.
+function homeEquity(){
+  const homes = state.assets.filter(x => x.category === 'Homes' && !x.rental), ids = homes.map(x => x.id);
+  const owed = state.loans.filter(l => l.type === 'Mortgage' && ids.includes(l.assetId)).reduce((t, l) => t + Math.max(0, l.balance), 0);
+  return Math.max(0, homes.reduce((t, x) => t + x.value, 0) - owed);
+}
+function divorceEstimate(r){
+  const liquid = Math.max(0, state.money) + Math.max(0, state.savings);
+  if(r.prenup) return Math.round(liquid * 0.1);
+  return Math.round((liquid + portfolioValue() + (state.retirement ? state.retirement.balance : 0) + homeEquity()) / 2);
+}
+function divorceSettle(r){
+  if(r.prenup){
+    const take = divorceEstimate(r), fromSav = Math.min(Math.max(0, state.savings), take);
+    state.savings -= fromSav; state.money -= take - fromSav;
+    return {cut: take, loan: 0};
+  }
+  const half = x => Math.round(Math.max(0, x) / 2);
+  let cut = half(state.money) + half(state.savings);
+  state.money -= half(state.money); state.savings -= half(state.savings);
+  const R = state.retirement; if(R && R.balance > 0){ cut += half(R.balance); R.balance -= half(R.balance); }
+  for(const k in state.portfolio){
+    const m = state.market[k]; if(m) cut += state.portfolio[k] * m.price / 2;
+    state.portfolio[k] /= 2; if(state.basis) state.basis[k] = (state.basis[k] || 0) / 2;
+  }
+  // the house stays, and the spouse's half of the equity is bought out from what's left, with a loan for the rest
+  let owe = half(homeEquity()), loan = 0;
+  if(owe > 0){
+    const fromSav = Math.min(Math.max(0, state.savings), owe); state.savings -= fromSav; owe -= fromSav;
+    const fromCash = Math.min(Math.max(0, state.money), owe); state.money -= fromCash; owe -= fromCash;
+    if(owe > 0){ loan = owe; takeLoan('Personal', owe, 10, Math.max(0.05, state.econ.rate + 0.03)); }
+    cut += half(homeEquity());
+  }
+  return {cut: Math.round(cut), loan};
+}
+// Children under 18 split their time between both homes. The parent who earns more pays the other support until each child turns 18.
+function setCustody(r){
+  const kids = state.relationships.filter(k => k.type === 'Child' && k.age < 18 && !k.movedOut);
+  if(!kids.length) return '';
+  kids.forEach(k => { k.custody = 'shared'; k.exParent = r.name; });
+  const f = state.flow || {}, mine = (f.salary || 0) + (f.business || 0), theirs = spouseIncome(r), diff = mine - theirs;
+  const amt = Math.round(Math.min(0.3, 0.1 * kids.length) * Math.abs(diff));
+  if(amt >= 500) state.support = {ex: r.name, real: amt / state.econ.cumInflation, pay: diff > 0, kids: kids.map(k => k.id), n: kids.length};
+  const who = kids.length > 1 ? 'The children split' : `${kids[0].name} splits`;
+  return ` ${who} their time between both homes${amt >= 500 ? `, and ${diff > 0 ? state.name + ' will pay' : r.name + ' will pay'} ${fmt(amt)} a year in child support` : ''}.`;
+}
+function supportYear(a, flow){
+  const sp = state.support; if(!sp) return 0;
+  const left = sp.kids.map(id => findRel(id)).filter(k => k && k.type === 'Child' && k.age < 18);
+  if(!left.length){ state.support = null; pushEntry(a, `The youngest child turns 18, and the child support ${sp.pay ? state.name + ' has been paying' : 'from ' + sp.ex} comes to an end.`, {}); return 0; }
+  const amt = Math.round(sp.real * state.econ.cumInflation * left.length / sp.n);
+  if(sp.pay) flow.support = amt; else flow.supportIn = amt;
+  return sp.pay ? -amt : amt;
+}
+function endRelationship(r, opts){
+  const n = state.name, o = opts || {};
   if(r.type === "Spouse"){
-    const cut = Math.round(Math.max(0, state.money) / 2) + Math.round(state.savings / 2);
-    state.savings -= Math.round(state.savings / 2); state.money -= Math.round(Math.max(0, state.money) / 2);
+    const {cut, loan} = divorceSettle(r), kids = setCustody(r);
     bondDelta(["Child"], -8);
-    pushEntry(state.age, `${n} divorces ${r.name}${cut > 0 ? ", who walks away with " + fmt(cut) + " in the settlement" : ""}.`, {happy:-10});
-  } else pushEntry(state.age, `${n} breaks up with ${r.name}.`, {happy:-10});
+    const borrowed = loan ? `, ${fmt(loan)} of it borrowed to buy out their half of the house` : '';
+    let text;
+    if(r.prenup) text = `${o.byThem ? r.name + ' files for divorce' : n + ' divorces ' + r.name}. Thanks to the prenup, ${r.name} leaves with just ${fmt(cut)}.`;
+    else if(o.byThem) text = `${r.name} files for divorce${cut > 0 ? ' and walks away with ' + fmt(cut) + ' in the settlement' + borrowed : ''}.`;
+    else text = `${n} divorces ${r.name}${cut > 0 ? ', who walks away with ' + fmt(cut) + ' in the settlement' + borrowed : ''}.`;
+    pushEntry(state.age, text + kids, {happy: o.byThem ? -12 : -10});
+  } else pushEntry(state.age, o.byThem ? `${r.name} has had enough and breaks up with ${n}.` : `${n} breaks up with ${r.name}.`, {happy:-10});
   state.relationships = state.relationships.filter(x => x.id !== r.id);
+}
+function askPrenup(id){
+  const r = findRel(id); if(!r || r.type !== 'Partner' || r.prenup || r.prenupAsked || state.age < 18) return;
+  r.prenupAsked = true;
+  if(Math.random() < 0.25 + r.closeness / 120){ r.prenup = true; bump(r, -3); pushEntry(state.age, `${state.name} asks ${r.name} to sign a prenup if they ever marry. ${r.name} agrees, a little stiffly.`, {}); }
+  else { bump(r, -10); pushEntry(state.age, `${state.name} asks ${r.name} about a prenup. ${r.name} is hurt and refuses to even discuss it.`, {happy:-2}); }
+  render();
 }
 
 // ---- inheritance ----
@@ -13098,6 +13167,7 @@ function relRow(r){
   else if(r.type === "Partner"){
     if(!r.livingTogether) more += '<button onclick="moveIn(\'' + r.id + '\')" ' + (state.age < 18 ? "disabled" : "") + '>Move in</button>';
     else more += '<button onclick="haveChild(\'' + r.id + '\')" ' + (state.money + state.savings < inflR(2000,100) || babyWhy(r) ? "disabled" : "") + '>' + (babyWhy(r) ? 'Have a child · ' + babyWhy(r) : 'Have a child') + '</button>';
+    if(state.age >= 18 && !r.prenupAsked) more += '<button onclick="askPrenup(\'' + r.id + '\')">Ask for a prenup</button>';
     more += '<button onclick="propose(\'' + r.id + '\')" ' + (state.age < 18 ? "disabled" : "") + '>Propose</button><button onclick="breakUp(\'' + r.id + '\')">Break up</button>';
   } else if(r.type === "Spouse"){
     more += '<button onclick="haveChild(\'' + r.id + '\')" ' + (state.money + state.savings < inflR(2000,100) || babyWhy(r) ? "disabled" : "") + '>' + (babyWhy(r) ? 'Have a child · ' + babyWhy(r) : 'Have a child') + '</button><button onclick="breakUp(\'' + r.id + '\')">Divorce</button>';
@@ -13106,7 +13176,7 @@ function relRow(r){
   }
   if(r.type === "Child" && r.age < 18) more += '<button onclick="renameChild(\'' + r.id + '\')">Change name</button>';
   const tr = (r.traits || []).map(t => t.toLowerCase()).join(" · ");
-  const meta = [tr, r.origin ? (FAMILY_TYPES.includes(r.type) ? r.origin : "met " + r.origin) : "", r.runsBiz ? "runs " + r.runsBiz : "", r.reconciled != null ? "made peace at " + r.reconciled : "", r.taught ? "you taught them " + ((HOBBY_LIST.find(h => h.key === r.taught) || {}).name || 'a hobby').toLowerCase() : "", r.best ? "your best friend" : "", r.lifelong ? "a lifelong friend since age " + r.met : "", r.livingTogether ? "living together" : "", r.longDistance ? "long distance, in " + placeName(r.longDistance) : ""].concat(lifeBits(r)).filter(Boolean).join(" · ");
+  const meta = [tr, r.origin ? (FAMILY_TYPES.includes(r.type) ? r.origin : "met " + r.origin) : "", r.runsBiz ? "runs " + r.runsBiz : "", r.reconciled != null ? "made peace at " + r.reconciled : "", r.taught ? "you taught them " + ((HOBBY_LIST.find(h => h.key === r.taught) || {}).name || 'a hobby').toLowerCase() : "", r.best ? "your best friend" : "", r.lifelong ? "a lifelong friend since age " + r.met : "", r.livingTogether ? "living together" : "", r.longDistance ? "long distance, in " + placeName(r.longDistance) : "", r.custody === "shared" && r.age < 18 ? "shared custody with " + r.exParent : "", (r.type === "Partner" || r.type === "Spouse") && r.prenup ? "prenup signed" : ""].concat(lifeBits(r)).filter(Boolean).join(" · ");
   return '<div class="invrow"><div class="itop"><span><b>' + r.name + '</b>' + (r.pro ? ' — ' + proTitle(r) : '') + ' <span class="tick">' + relLabel(r).toUpperCase() + " · age " + r.age + '</span></span><span class="price">' + bondLabel(r) + "</span></div>" +
     (meta ? '<div class="owned">' + meta + "</div>" : "") +
     '<div class="bondrow"><div class="stat-track" style="margin:5px 0 2px;flex:1"><div class="stat-fill" style="width:' + r.closeness + '%;background:var(--pink)"></div></div>' + ((r.bh || []).length >= 3 ? '<span title="Bond over the last ' + r.bh.length + ' years">' + sparkline(r.bh, 54, 16, 'pink') + '</span>' : '') + '</div>' +
@@ -15106,6 +15176,16 @@ function parentsGoneYear(a){
 function homeYear(a){
   if(a < 18 || state.movedOut || !parentsHome()) return false;
   if(state.homeChoice === 'home'){
+    // from thirty, the parents want their house back, and every few years they say so
+    if(a >= 30 && (state.homePushAge == null || a - state.homePushAge >= 4) && Math.random() < 0.5){
+      const n = state.name, par = state.relationships.filter(r => r.type === 'Mother' || r.type === 'Father');
+      state.homePushAge = a;
+      presentCustom(`${n}'s parents sit them down: at ${a}, it's time ${n} found a place of their own.`, [
+        {label:`Move out and rent a place (about ${fmt(startRent())} a year)`, run:() => { par.forEach(r => bump(r, 4)); moveOut(state.age, `${n} finally moves out of their parents' place and into an apartment of their own.`, {happy:4}); }},
+        {label:'Ask to stay a while longer', run:() => { par.forEach(r => bump(r, -6)); pushEntry(state.age, `${n} talks their parents into letting them stay, but the patience is wearing thin.`, {happy:-2}); }},
+      ]);
+      return true;
+    }
     if(a >= 26 && Math.random() < 0.25 && !(a - (state.homeTeaseAge || 0) < 3)){
       const n = state.name, L = [`Friends tease ${n} about still living with their parents.`, `${n}'s parents ask, again, when ${n} plans to find a place of their own.`,
         `A date ends awkwardly when ${n} admits they still live with their parents.`, `${n} still sleeps under the posters from high school in their childhood bedroom.`];
@@ -15485,11 +15565,19 @@ function buyLottery(){
   render();
 }
 const LIFESTYLES = {
-  frugal:{label:'Frugal', mult:0.7, rent:0.8, happy:-2, blurb:'cheap rent, cooking at home, few treats'},
-  comfortable:{label:'Comfortable', mult:1, rent:1, happy:0, blurb:'a normal life'},
-  lavish:{label:'Lavish', mult:1.9, rent:1.6, happy:3, blurb:'a nice place, eating out, the good stuff'},
-  luxury:{label:'Luxury', mult:4.5, rent:3.5, happy:5, blurb:'a grand home, first class travel, the very best of everything'},
+  frugal:{label:'Frugal', mult:0.7, rent:0.8, creep:0.2, happy:-2, blurb:'cheap rent, cooking at home, few treats'},
+  comfortable:{label:'Comfortable', mult:1, rent:1, creep:0.45, happy:0, blurb:'a normal life'},
+  lavish:{label:'Lavish', mult:1.9, rent:1.6, creep:0.6, happy:3, blurb:'a nice place, eating out, the good stuff'},
+  luxury:{label:'Luxury', mult:4.5, rent:3.5, creep:0.75, happy:5, blurb:'a grand home, first class travel, the very best of everything'},
 };
+// Living at home gets less cheap with age: parents expect more help with the bills, and rent once there's a paycheck.
+const homeShare = a => a < 23 ? 0.3 : Math.min(0.8, 0.3 + 0.05 * (a - 22));
+const homeRent = a => a >= 25 && state.job ? Math.round(13000 * state.econ.cumInflation * (a < 30 ? 0.3 : 0.55) * placeRent()) : 0;
+// Spending grows with income: part of every dollar earned above a modest baseline goes on a bigger life (half as much while living at home).
+function creepCost(income, sp, home){
+  const L = LIFESTYLES[state.lifestyle] || LIFESTYLES.comfortable, base = 25000 * state.econ.cumInflation * (sp ? 1.6 : 1);
+  return Math.round((L.creep || 0) * Math.max(0, income - base) * (home ? 0.5 : 1));
+}
 function setLifestyle(k){ state.lifestyle = k; renderPanel(); }
 // a spouse brings in their own income after tax until they retire
 function spouseIncome(sp){
@@ -15506,9 +15594,10 @@ function livingEstimate(){
   // otherwise the same rules the yearly bills use
   const student = (e.program || e.gradAge === a) && !sp, fullRide = e.program ? (e.program.aid || 0) >= 1 : !!e.fullRideGrad && e.gradAge === a;
   let t, liv = 0;
-  if(!state.movedOut && !sp) t = liv = 11000 * cum * L.mult * 0.3 * PC;
+  const f = state.flow || {}, earned = (f.salary || 0) + (f.spouse || 0) + (f.business || 0) + (f.rentals || 0) + (f.pension || 0);
+  if(!state.movedOut && !sp){ liv = 11000 * cum * L.mult * homeShare(a) * PC + creepCost(earned, false, true); t = liv + homeRent(a); }
   else if(student) t = fullRide ? 0 : 9000 * cum * L.mult * (1 + PR) / 2;
-  else { liv = 11000 * cum * L.mult * (sp ? 1.6 : 1) * PC; t = (own ? 0 : 13000 * cum * L.rent * (sp ? 1.3 : a < 26 && !hasRel('Partner') ? 0.6 : 1) * (felon() ? 1.1 : 1) * PR) + liv; }
+  else { liv = 11000 * cum * L.mult * (sp ? 1.6 : 1) * PC + creepCost(earned, sp, false); t = (own ? 0 : 13000 * cum * L.rent * (sp ? 1.3 : a < 26 && !hasRel('Partner') ? 0.6 : 1) * (felon() ? 1.1 : 1) * PR) + liv; }
   if(freezeOn()) t -= liv * FREEZE_CUT;
   t += kids * 8000 * cum * Math.sqrt(L.mult) * PC;
   if(state.insurance.health) t += 1200 * cum;
@@ -15590,18 +15679,22 @@ function yearlyFinances(a){
     const student = (e.program || e.gradAge === a) && !spouse;
     const fullRide = e.program ? (e.program.aid || 0) >= 1 : !!e.fullRideGrad && e.gradAge === a;
     if(!state.movedOut){
-      flow.living = Math.round(11000 * cum * L.mult * 0.3 * placeCol());               // living at home: no rent, just chipping in for groceries and bills
+      flow.living = Math.round(11000 * cum * L.mult * homeShare(a) * placeCol()) + creepCost(income, false, true);   // living at home: chipping in for groceries and bills, more with age
+      flow.housing = homeRent(a);
+      if(flow.housing && !state.homeRentTold){ state.homeRentTold = true; pushEntry(a, `${state.name}'s parents start charging rent: ${fmt(flow.housing)} a year. It's still far cheaper than a place of their own.`, {}); }
     } else if(student){
       flow.housing = fullRide ? 0 : Math.round(9000 * cum * L.mult * (1 + placeRent()) / 2);       // dorms, meal plans, shared apartments; a full ride includes room and board
     } else {
       if(!ownsHome) flow.housing = Math.round(13000 * cum * L.rent * (spouse ? 1.3 : a < 26 && !hasRel('Partner') ? 0.6 : 1) * (felon() ? 1.1 : 1) * placeRent());   // young singles share with roommates; landlords charge felons more
-      flow.living = Math.round(11000 * cum * L.mult * (spouse ? 1.6 : 1) * placeCol());   // food, transport, utilities and everything else
+      flow.living = Math.round(11000 * cum * L.mult * (spouse ? 1.6 : 1) * placeCol()) + creepCost(income, !!spouse, false);   // food, transport, utilities, everything else, and more as income grows
     }
-    kidCost = flow.kids = Math.round(kids * 8000 * cum * Math.sqrt(L.mult) * placeCol());
+    const kidLoad = state.relationships.filter(r => r.type === 'Child' && r.age < 18).reduce((t, r) => t + (r.custody === 'shared' ? 0.5 : 1), 0);
+    kidCost = flow.kids = Math.round(kidLoad * 8000 * cum * Math.sqrt(L.mult) * placeCol());
     if(state.insurance.health) flow.insurance += Math.round(1200 * cum);
     if(state.insurance.auto && state.assets.some(x => x.category === 'Cars')) flow.insurance += Math.round(900 * cum);
     if(state.insurance.home && ownsHome) flow.insurance += Math.round(800 * cum * placeInsure(curPlace()));
     expenses += flow.housing + flow.living + flow.kids + flow.insurance;
+    const sup = supportYear(a, flow); if(sup > 0) income += sup; else expenses -= sup;
     if(L.happy) applyDelta({happy: L.happy});
   }
   if(a >= 65) expenses = Math.round(expenses * 0.85);                     // downsized, simpler living
@@ -15638,6 +15731,7 @@ function yearlyFinances(a){
   else if(income || expenses){
     const bits = [];
     if(kidCost) bits.push(fmt(kidCost) + ' on the kids');
+    if(flow.support) bits.push(fmt(flow.support) + ' in child support');
     if(studentShort) bits.push(fmt(studentShort) + ' of it borrowed in student loans');
     // living on savings is not a money problem while the cash, savings and investments on hand cover years more of it
     const cushioned = !studentShort && net <= -1000 && state.money + state.savings + portfolioValue() + net >= -net * 3;
@@ -19098,7 +19192,7 @@ function renderPanel(){
       Interest Rate ${(econ.rate*100).toFixed(1)}% · Inflation ${(yrInfl()*100).toFixed(1)}%${econ.recession ? ' · <span style="color:var(--red)">Recession</span>' : ''}</div>`;
 
     if(a >= 18) h += '<div class="plabel">LIFESTYLE</div><div class="invrow"><div class="owned">How you live sets your yearly costs: about <b>' + fmt(livingEstimate()) + '</b> a year right now' + (hasRel('Spouse') ? ', shared with your spouse, who earns ' + fmt(spouseIncome(state.relationships.find(r => r.type === 'Spouse'))) + ' after tax' : '') + '.</div><div class="sortrow">' +
-      Object.keys(LIFESTYLES).map(k => `<button class="sortbtn${(state.lifestyle || 'comfortable') === k ? ' active' : ''}" onclick="setLifestyle('${k}')">${LIFESTYLES[k].label}</button>`).join('') + '</div><div class="owned">' + LIFESTYLES[state.lifestyle || 'comfortable'].blurb + (LIFESTYLES[state.lifestyle || 'comfortable'].happy ? ' · ' + (LIFESTYLES[state.lifestyle || 'comfortable'].happy > 0 ? '+' : '') + LIFESTYLES[state.lifestyle || 'comfortable'].happy + ' happiness a year' : '') + '</div></div>';
+      Object.keys(LIFESTYLES).map(k => `<button class="sortbtn${(state.lifestyle || 'comfortable') === k ? ' active' : ''}" onclick="setLifestyle('${k}')">${LIFESTYLES[k].label}</button>`).join('') + '</div><div class="owned">' + LIFESTYLES[state.lifestyle || 'comfortable'].blurb + ' · spending grows with income' + (LIFESTYLES[state.lifestyle || 'comfortable'].happy ? ' · ' + (LIFESTYLES[state.lifestyle || 'comfortable'].happy > 0 ? '+' : '') + LIFESTYLES[state.lifestyle || 'comfortable'].happy + ' happiness a year' : '') + '</div></div>';
     h += moneyTipsHtml() + freedomHtml() + netWorthHistHtml() + cashFlowHtml() + budgetHtml() + paycheckHtml() + emergencyHtml() + creditHtml();
     h += trustHtml() + savingsPanelHtml() + collegeFundHtml() + r6BankHtml();
     if(a >= 16) h += retirementHtml();
@@ -22020,8 +22114,8 @@ function haggleBills(){
 function cashFlowHtml(){
   const f = state.flow; if(!f || state.age < 16) return '';
   const hs = state.health && state.health.spentLast;
-  const inc = [['Salary', f.salary], ['Spouse', f.spouse], ['Business', f.business], ['Rentals', f.rentals], ['Pension', f.pension], ['Dividends', f.dividends], ['Interest', f.interest], ['Allowance', f.allowance]].filter(r => Math.round(r[1] || 0) !== 0);
-  const out = [['Housing', f.housing], ['Food, transport and bills', f.living], ['Kids', f.kids], ['Pets', f.pets], ['Upkeep', f.upkeep], ['Insurance', f.insurance], ['Loan payments', f.loans]].filter(r => Math.round(r[1] || 0) > 0);
+  const inc = [['Salary', f.salary], ['Spouse', f.spouse], ['Business', f.business], ['Rentals', f.rentals], ['Pension', f.pension], ['Dividends', f.dividends], ['Interest', f.interest], ['Allowance', f.allowance], ['Child support', f.supportIn]].filter(r => Math.round(r[1] || 0) !== 0);
+  const out = [['Housing', f.housing], ['Food, transport and bills', f.living], ['Kids', f.kids], ['Child support', f.support], ['Pets', f.pets], ['Upkeep', f.upkeep], ['Insurance', f.insurance], ['Loan payments', f.loans]].filter(r => Math.round(r[1] || 0) > 0);
   const ti = inc.reduce((t, r) => t + r[1], 0), to = out.reduce((t, r) => t + r[1], 0);
   const row = (l, v, cls) => `<div class="itop"><span>${l}</span><span class="price ${cls || ''}">${fmt(v)}</span></div>`;
   return '<div class="plabel">Last year\'s money</div><div class="invrow">' + (out.length > 1 ? '<div class="owned" style="margin-bottom:4px">Where it went</div>' + spendBarHtml(out) : '') + inc.map(r => row(r[0], r[1], r[1] < 0 ? 'down' : '')).join('') +
@@ -22368,31 +22462,16 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2026-12-health-family', title:'Health and family update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-01-money-marriage', title:'Money and marriage update', date:'December 2026', groups:[
   ['Improvements', [
-    ['💗', 'Health now matters more when it gets very low. Below 25, the yearly risk of dying climbs steeply, to several times that of someone in good health. The Health tab says so plainly, and the life outlook reflects it.'],
-    ['👩‍⚕️', 'When health is failing, the doctor steps in with a blunt warning and a way back: a recovery plan that sets better habits and includes a checkup, or simply walking more and eating better.'],
-    ['🧾', 'The yearly living-costs line now appears when life changes, when income or costs move a lot, or every five years. A shortfall is always shown, and shortfalls in a row read differently. The Bank shows every year.'],
-    ['🔧', 'Upkeep on homes and vehicles now shows the amount and what it was for, comes up when something new is bought, and has its own row in the Bank\'s "Last year\'s money".'],
-    ['📅', 'Checkup reminders come less often each time one is skipped, and start fresh after a checkup.'],
-    ['🩺', 'A young child no longer turns down medical care. When parents are paying, they get a sick child under 13 treated right away, even in a busy year. Teenagers still decide for themselves.'],
-    ['👵', '"Is a grandparent!" now appears for the very first grandchild only. After that, the story keeps count of the grandchildren.'],
-    ['📞', 'With several grown kids, calls about their promotions come every few years instead of piling up.'],
-    ['🔁', 'Dividends, pet care costs and allowance get a line the first time, when they change a lot, and every few years after, instead of every single year. The money still arrives or leaves each year.'],
-    ['🐾', 'The Bank\'s "Last year\'s money" panel now shows what went on pets.'],
-    ['🚑', 'Emergencies are more specific: a burst pipe, a blown transmission, a night in the hospital, an out-of-town funeral, and more.'],
-    ['🌳', '"Do all free activities" now tells the year in one line instead of up to eight. New habits are noted when they form, and long-running ones at each ten-year mark. Friends made along the way are still mentioned.'],
-    ['📚', 'Activities have more ways to go, so reading or going to the gym every year doesn\'t read the same every year. Grown-ups no longer "play outside"; they get outdoors.'],
-    ['📞', 'A new "Call everyone" button in Relationships catches up with all your family and friends in one go, as one line in the story.'],
-    ['💬', 'Spending time, calling and giving gifts have more wording, and the same line no longer comes twice in a row.'],
-  ]],
-  ['Fixes', [
-    ['✏️', 'The first odd job is now "Lawn Care Helper", so lines like "laid off from their job as…" read naturally.'],
-    ['🏦', 'Living off a big nest egg (in retirement, say) is no longer called "another tight year" every year. The story says the money is coming from savings and only warns once it starts running low.'],
-    ['🦠', 'A pandemic that tips the economy into recession now says so, so the later "climbs out of recession" line makes sense.'],
-    ['🏙️', 'A city\'s little everyday moments no longer repeat over the years; exploring the city can still turn them up.'],
-    ['🎉', 'Business anniversaries are told at the big milestones (5, 10, 20, 25 years and so on) with their own wording, instead of the same line every five years.'],
-    ['🗣️', 'A sibling asking for a loan and a contact offering a job are now told in the same voice as the rest of the story.'],
+    ['💸', 'Spending now grows with income. The more you earn, the more goes on everyday life, and how much depends on your lifestyle: Frugal keeps the most, Luxury the least. Big earners no longer pile up fortunes just by living like students.'],
+    ['🏠', 'Living with your parents gets pricier with age. Your share of the bills grows through your twenties, and once you have a job, your parents start charging rent from 25.'],
+    ['🚪', 'From 30, your parents may sit you down and ask you to find a place of your own. You can move out or ask to stay a while longer, which they won\'t love.'],
+    ['⚖️', 'Divorce now splits everything, not just cash: investments, retirement savings and the equity in your home. If you can\'t cover your ex\'s half of the house, a loan makes up the difference. The divorce confirmation shows roughly what it will cost.'],
+    ['📝', 'You can ask a partner for a prenup. Close partners are more likely to agree; asking can sting either way. With a prenup, a divorce costs a small slice of your cash instead of half of everything.'],
+    ['👨‍👧', 'Divorcing with young kids now means shared custody and child support. The higher earner pays the other, based on the income gap and the number of kids, until the youngest turns 18.'],
+    ['💔', 'Partners and spouses can now leave you. If someone warns you the relationship is in trouble and things don\'t get better, they may break up with you or file for divorce.'],
+    ['👥', 'Relationships show shared custody and a signed prenup. The Bank\'s "Last year\'s money" shows child support paid or received.'],
   ]],
 ]};
 function whatsNewHtml(){
