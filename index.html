@@ -11084,7 +11084,7 @@ const WORLD_EVENTS = [
        bizTypes:{restaurant:-0.4, bar:-0.45, gym:-0.4, hotel:-0.5, coffee:-0.3, salon:-0.35, onlinestore:0.3, tech:0.15, appstudio:0.15, logistics:0.2},
        sectors:{Healthcare:0.12, Biotech:0.18, Transport:-0.2, Entertainment:-0.12, Tech:0.06}},
    desc:'Illness spreads, borders close to travel, restaurants and hotels collapse while doctors, online shops and delivery boom.',
-   start:'PANDEMIC DECLARED', end:'PANDEMIC OFFICIALLY OVER', onStart:() => { state.world.fx.marketShock = -0.2; if(!state.econ.recession){ state.econ.recession = true; state.econ.recessionLeft = 1; pushEntry(state.age, `The pandemic closes businesses across the country, and the economy slides into recession.`, {happy:-3}); } }},
+   start:'PANDEMIC DECLARED', end:'PANDEMIC OFFICIALLY OVER', onStart:() => { state.world.fx.marketShock = -0.2; if(!state.econ.recession && !(state.world.endedAt && state.age - (state.world.endedAt.recession ?? -99) < 3)){ state.econ.recession = true; state.econ.recessionLeft = 1; pushEntry(state.age, `The pandemic closes businesses across the country, and the economy slides into recession.`, {happy:-3}); } }},
   {key:'housingcrash', name:'Housing crash', icon:'🏚', chance:0.025, years:[2,3], blocks:['housingboom'],
    fx:{housing:-0.1, sectors:{'Real Estate':-0.15, Financial:-0.08}, tracks:{Trades:{layoff:0.05}}, bizTypes:{realestate:-0.35, construction:-0.25}},
    desc:'Home values fall year after year; builders and realtors struggle.', start:'HOUSING MARKET CRASHES', end:'HOUSING MARKET FINALLY STABILIZES'},
@@ -22699,25 +22699,23 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-02-fair-shake', title:'Fair shake update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-03-safety-net', title:'Safety net update', date:'December 2026', groups:[
   ['Improvements',[
-    ['🎓', "Student loans you can't pay in full move to an income-driven plan: a tenth of what you earn above a basic allowance, with what's left forgiven after 20 years."],
-    ['🏫', "Paying for college with cash no longer sends you to collections when the money runs short. What you can't cover goes on student loans."],
-    ['👩‍🎓', "Your child's college decision now always reaches you. If you don't answer it, they take a gap year and ask again."],
-    ['💪', 'Young adults in poor health slowly recover with time.'],
-    ['😮‍💨', 'Work stress hurts your health less after a real break, and less again if you exercise.'],
-    ['🩺', 'A checkup in poor health now names what is dragging you down, instead of reading as all clear.'],
-    ['⭐', 'Milestones like a first tooth, learning to ride a bike or a first gray hair happen only once in a life.'],
+    ['🏠', "If you fall two years behind on a mortgage and the home is worth more than you owe, you sell it on the open market and keep the difference, instead of losing it at auction."],
+    ['🧾', 'Before debts force bankruptcy, a property with enough equity to cover them is sold first, starting with investment property.'],
+    ['🆘', 'When money runs out, the hard-times choices now include selling a property you have real equity in.'],
+    ['💍', "A divorce buyout of your spouse's half of the house now refinances the mortgage over 30 years, instead of a 10-year loan nobody could repay."],
+    ['🩺', 'The full poor-health warning at a checkup comes when it is news. Later visits give a short reminder.'],
   ]],
   ['Fixes',[
-    ['🆘', 'The hard-times offer no longer appears after a new job already covers the bills.'],
-    ['🌊', 'A flooded basement is paid by home insurance if you have it.'],
-    ['🔒', 'Your home can only be broken into once a year.'],
-    ['📬', 'A new collections debt is first due the next year, not the year it starts.'],
-    ['👵', 'Wealthy retirees no longer skip small luxuries to make a fixed income stretch.'],
-    ['⚖️', 'Lawsuit outcomes now say what the case was about.'],
-    ['🧒', 'Preschool comes up at ages 3 to 4, and braces come up once.'],
-    ['🧾', "Seeing a coworker steal now fits any job, not just a shop's register."],
+    ['🔑', "Floods, roof repairs, block parties and other home events only happen at a home you live in, not a rental you own somewhere else."],
+    ['🛋️', 'Landlord and roommate events no longer happen while you live with your parents, and roommate trouble needs you to be single.'],
+    ['📉', 'A new recession can no longer start in the same year the last one ends.'],
+    ['⚖️', "You can't be sued by a former landlord unless you rent, and lawsuits against you are spaced years apart."],
+    ['🎓', "The note about tuition going on student loans now appears once per degree instead of every year."],
+    ['💊', "A child's treatment no longer stops for lack of money. Their parents pay for it."],
+    ['🌪️', 'Storm damage now says what the repairs cost.'],
+    ['🎰', 'The casino, whistleblower and stolen-kiss outcomes now say what happened.'],
   ]],
 ]};
 function whatsNewHtml(){
