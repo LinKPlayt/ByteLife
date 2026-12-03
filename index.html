@@ -12324,7 +12324,11 @@ function interact(id, key){
   const n = state.name, rn = r.name, cost = ixCost(ix);
   const T = s => s.replace(/\{n\}/g, n).replace(/\{r\}/g, rn);
   if(hasTrait(r, "Flaky") && key !== "call" && Math.random() < 0.2){
-    pushEntry(state.age, rn + " cancels at the last minute, and " + n + " is left with a free evening.", {happy:-1});
+    const FLAKE = ["{r} cancels at the last minute, and {n} is left with a free evening.", "{r} texts an hour before to say something came up. {n} isn't surprised.",
+      "{n} waits twenty minutes before {r} sends a vague apology and a promise to make it up to them.", "{r} forgets the plans entirely, and {n} ends up spending the time alone.",
+      "{r} bails again, this time with an excuse even {n} can't take seriously."];
+    const L = state.ixLast = state.ixLast || {}, opts = FLAKE.filter(t => t !== L.flake); L.flake = pick(opts);
+    pushEntry(state.age, T(L.flake), {happy:-1});
     render(); return;
   }
   if(cost){ ensureCash(cost); state.money -= cost; }
@@ -22472,6 +22476,9 @@ const UPDATE_NOTES = {id:'2027-01-money-marriage', title:'Money and marriage upd
     ['👨‍👧', 'Divorcing with young kids now means shared custody and child support. The higher earner pays the other, based on the income gap and the number of kids, until the youngest turns 18.'],
     ['💔', 'Partners and spouses can now leave you. If someone warns you the relationship is in trouble and things don\'t get better, they may break up with you or file for divorce.'],
     ['👥', 'Relationships show shared custody and a signed prenup. The Bank\'s "Last year\'s money" shows child support paid or received.'],
+  ]],
+  ['Fixes', [
+    ['📅', 'A flaky friend cancelling plans has more ways to go, so the same line no longer comes up twice in a row.'],
   ]],
 ]};
 function whatsNewHtml(){
