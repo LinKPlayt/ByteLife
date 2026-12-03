@@ -2584,7 +2584,7 @@ const CHOICE_EVENTS = [
   [2,5,n=>`${n} is starting to talk, and their parents debate which activities to encourage.`,
     {label:'Books and quiet play', delta:{smarts:5}},
     {label:'Running around outside', delta:{health:5,happy:2}},'parents'],
-  [3,5,n=>`${n}'s parents are picking a preschool.`,
+  [3,4,n=>`${n}'s parents are picking a preschool.`,
     {label:'A structured academic preschool', delta:{smarts:5,happy:-2}},
     {label:'A playful, hands-on preschool', delta:{happy:5,smarts:-1}},'parents'],
   // ---- ages 6-12: school, friends, sports, bullying, grades, family ----
@@ -3249,7 +3249,7 @@ const COND = {
   partner:()=>hasRel('Partner','Spouse'), spouse:()=>hasRel('Spouse'), single:()=>!hasRel('Partner','Spouse'),
   kids:()=>hasRel('Child'), minorKid:()=>state.relationships.some(r => r.type === 'Child' && r.age < 18), golden:()=>state.relationships.some(r => r.type === 'Spouse' && r.marriedAge != null && state.age - r.marriedAge >= 50), youngKid:()=>state.relationships.some(r => r.type === 'Child' && r.age >= 5 && r.age <= 17), teenKid:()=>state.relationships.some(r => r.type === 'Child' && r.age >= 15 && r.age <= 19), adultKid:()=>state.relationships.some(r => r.type === 'Child' && r.age >= 20), grandkids:()=>hasRel('Grandchild'), parents:()=>hasRel('Mother','Father'), sibling:()=>hasRel('Sibling'),
   friends:()=>hasRel('Friend'), tenured:()=>!!state.job && !['Military', 'Politics'].includes(state.job.track) && state.job.years >= 5 && !state.crime.prison,
-  home:()=>state.assets.some(x => x.category === 'Homes'), car:()=>drives(), nocar:()=>!drives(), learner:()=>['none', 'permit'].includes(lic().status), athome:()=>!state.seniorHome, inhome:()=>!!state.seniorHome, traveler:()=>!!state.travel && state.travel.trips >= 3,
+  home:()=>state.assets.some(x => x.category === 'Homes'), homeins:()=>!!state.insurance.home, noHomeIns:()=>!state.insurance.home, car:()=>drives(), nocar:()=>!drives(), learner:()=>['none', 'permit'].includes(lic().status), athome:()=>!state.seniorHome, inhome:()=>!!state.seniorHome, traveler:()=>!!state.travel && state.travel.trips >= 3,
   landlord:()=>state.assets.some(x => x.category === 'Real Estate'),
   renter:()=>state.age >= 20 && !state.assets.some(x => x.category === 'Homes'),
   biz:()=>!!state.business, invested:()=>portfolioValue() > 500,
@@ -3310,7 +3310,6 @@ const BANK = [
   E(15,17,'{n} tries a risky shortcut to look cooler',[['and it backfires badly',{looks:-3,health:-4,happy:-3}],['and gets away with it',{looks:3,happy:2}]]),
   E(13,17,'{n} joins the {h} club',[['and finds their people',{happy:7,smarts:2}],['and never quite fits in',{happy:-2}]]),
   // young adult
-  E(18,25,'{n} moves into a first apartment',[['and loves the freedom',{happy:8}],['and finds the walls shockingly thin',{happy:-3}]]),
   E(18,25,'{n} goes on a first date with {f}',[['and lands a second date',{happy:6,looks:1}],['and it goes nowhere fast',{happy:-3}]]),
   E(19,25,'{n} pulls an all-nighter for a deadline',[['and turns in something brilliant',{smarts:4,health:-4}],['and sleeps through the alarm',{smarts:-2,health:-5}]]),
   E(18,25,'{n} takes a backpacking trip to {c}',[['and returns transformed',{happy:10,smarts:3,money:-1200}],['and gets robbed on day two',{happy:-5,money:-900}]]),
@@ -3406,7 +3405,7 @@ const BANK = [
   E(7,12,"{n} goes to a sleepover at {f}'s house",[["and stays up giggling until dawn",{happy:6}],["and calls home feeling homesick",{happy:-2}]]),
   E(7,12,"{n} builds a model volcano for the science fair",[["and wins a ribbon",{smarts:5,happy:5}],["and it collapses on stage",{smarts:2,happy:-4}]]),
   E(8,12,"{n} reads a whole chapter book in one sitting",[["and asks for the rest of the series",{smarts:4,happy:3}]]),
-  E(6,12,"{n} gets braces",[["and survives the awkward phase",{looks:-2,happy:-2}],["and learns to love the colored bands",{looks:1,happy:2}]]),
+  E(10,14,"{n} gets braces",[["and survives the awkward phase",{looks:-2,happy:-2}],["and learns to love the colored bands",{looks:1,happy:2}],['and hates every photo for two years',{happy:-3,looks:2}]]),
   E(8,12,"{n} is cast in the school play",[["and steals the show",{happy:7,looks:1}],["and forgets every line",{happy:-5}]]),
   E(6,12,"{n} gets lost on a family hike",[["and finds the trail with a little help",{health:2,happy:2}],["and ends up scratched and muddy",{health:-3,happy:-1}]]),
   E(7,12,"{n} starts a lemonade stand",[["and earns a small fortune by kid standards",{money:60,happy:5,smarts:2}],["and spends the profits on sample cups",{happy:2,smarts:1}]]),
@@ -3649,7 +3648,8 @@ const BANK = [
   E(24,50,"{n} is in {f}'s wedding party",[['and gives a toast that brings the house down',{friends:6,happy:5,money:-400}]]),
   E(25,60,"{n}'s identity is stolen",[['but they catch it quickly',{happy:-2,credit:-10}],['and it takes months to clean up',{happy:-5,credit:-40,money:-800}]]),
   E(25,55,'{n} runs a half marathon',[['and crosses the finish line beaming',{health:6,happy:6}],['and limps across the line',{health:2,happy:2}]],'healthy'),
-  E(26,60,"{n}'s basement floods in a storm",[['but insurance covers most of it',{happy:-2,money:-500}],['and the repairs are expensive',{money:-3500,happy:-4}]],'home'),
+  E(26,60,"{n}'s basement floods in a storm",[['but home insurance covers most of it',{happy:-2,money:-500}]],'home&homeins'),
+  E(26,60,"{n}'s basement floods in a storm",[['and with no home insurance, the repairs are expensive',{money:-3500,happy:-4}]],'home&noHomeIns'),
   E(28,60,'{n} finds a forgotten investment account',[['with a pleasant balance inside',{money:2500,happy:5}]],null,0.4),
   E(28,65,'{n} is asked to join the board of a local charity',[['and finds it deeply rewarding',{happy:5,smarts:2}]],'job'),
   E(30,65,'{n} hits a deer on a dark country road',[['but nobody is hurt',{money:-1500,happy:-3}],['and spends a night in the hospital',{health:-6,money:-2000,happy:-4}]],'car'),
@@ -3700,7 +3700,6 @@ const BANK = [
   E(7,12,'{n} wins the class spelling bee',[['with a word nobody else could spell',{smarts:3,happy:5}]],'school'),
   E(8,13,'{n} breaks a neighbor\'s window with a ball',[['and does chores to pay for it',{happy:-2,smarts:1}],['and runs before anyone sees',{happy:1}]]),
   E(9,13,'{n} starts collecting rocks',[['and the collection fills a whole shelf',{smarts:2,happy:3}]]),
-  E(12,16,'{n} gets braces',[['and hates every photo for two years',{happy:-3,looks:2}]]),
   E(13,17,'{n} gets a part-time job at the local {food} stand',[['and smells like it all summer',{money:900,happy:1}]]),
   E(14,17,'{n} stays up all night finishing a project',[['and it gets the best grade in class',{smarts:3,health:-2}],['and falls asleep in the presentation',{happy:-3}]],'school'),
   E(16,19,'{n} goes to prom',[['and dances until the lights come on',{happy:7,looks:1}],['and the date is a disaster',{happy:-3}]]),
@@ -4052,12 +4051,18 @@ const evKey = e => Array.isArray(e) ? 'c' + CHOICE_EVENTS.indexOf(e) : 'b' + BAN
 function remember(e){ state.recent = (state.recent || []).filter(k => typeof k === 'string'); state.recent.push(evKey(e)); if(state.recent.length > 24) state.recent.shift(); }
 function freshOnly(pool){ const seen = state.recent || []; const f = pool.filter(e => !seen.includes(evKey(e))); return f.length ? f : pool; }
 
+// milestones that only happen once in a life, however they are worded
+const ONCE_EV = [['tooth', /loses a first tooth/], ['bike', /learns to ride a bike/], ['gray', /first gray hair/], ['crush', /first crush/], ['swim', /learns to swim/], ['braces', /gets braces/],
+  ['steps', /first wobbly steps/], ['word', /says a first word/], ['phone', /their first phone/], ['glasses', /reading glasses for the first time/], ['lease', /signs a first real lease/],
+  ['detention', /first detention/], ['10k', /first 10k/], ['knee', /gets a new knee/], ['interview', /first real job interview/], ['solid', /solid food for the first time/], ['paycheck', /first part-time paycheck/]];
+const onceKey = e => { const m = ONCE_EV.find(x => x[1].test(e.t)); return m ? m[0] : null; };
 function generateEvent(a){
   state.evTarget = null;
-  const pool = BANK.filter(e => a >= e.a && a <= e.b && ok(e.c) && (!e.rt || hasRel(...e.rt)));
+  const once = state.onceEv = state.onceEv || [];
+  const pool = BANK.filter(e => a >= e.a && a <= e.b && ok(e.c) && (!e.rt || hasRel(...e.rt)) && !once.includes(onceKey(e)));
   if(!pool.length) return {text: fill('{n} has a quiet, uneventful year.'), delta:{}};
   const e = pickWeighted(freshOnly(pool), x => x.w), r = pick(e.r);
-  remember(e);
+  remember(e); if(onceKey(e)) once.push(onceKey(e));
   if(e.rt) state.evTarget = pick(state.relationships.filter(x => e.rt.includes(x.type)));
   const text = fill(e.t + ', ' + r[0] + '.');
   return {text: text.charAt(0).toUpperCase() + text.slice(1), delta: scaleMoneyDelta(r[1])};
@@ -11020,7 +11025,8 @@ function relationshipsYear(a, prompted){
   growFamilyEstate();
   estatesYear(a);
   // at most one family moment asks for a decision each year; the rest play out on their own
-  const shown = !prompted && moments.length && Math.random() < 0.75 ? pickWeighted(moments, m => m.w) : null;
+  const pri = moments.filter(m => m.priority);
+  const shown = prompted || !moments.length ? null : pri.length ? pickWeighted(pri, m => m.w) : Math.random() < 0.75 ? pickWeighted(moments, m => m.w) : null;
   moments.forEach(m => { if(m !== shown && m.fallback) m.fallback(); });
   if(shown){ presentCustom(shown.prompt, shown.opts); return true; }
   return false;
@@ -11335,8 +11341,9 @@ function worldStart(a){
                     : [`${nm} ANNOUNCES PRESIDENTIAL RUN`, `${nm} RESIGNS IN DISGRACE`, `${nm} WINS RE-ELECTION`]), `The ${c.role} is the talk of the town.`, 'celeb');
   }
   // a crime wave or storm can hit home right away
-  if(fx.crimeWave && state.assets.some(x => x.category === 'Homes') && r() < (state.r6 && state.r6.security ? 0.08 : 0.25)){
+  if(fx.crimeWave && state.burgledAt !== a && state.assets.some(x => x.category === 'Homes') && r() < (state.r6 && state.r6.security ? 0.08 : 0.25)){
     const loss = inflR(rint(10, 40) * 100, 50), cover = state.insurance.home ? 0.8 : 0;
+    state.burgledAt = a;
     pushEntry(a, `Burglars break into ${n}'s home during the crime wave${cover ? '; insurance covers most of the loss' : ''}.`, {money:-Math.round(loss * (1 - cover)), happy:-5});
   }
   if(fx.storm){
@@ -12587,20 +12594,22 @@ function childYear(r, a, moments){
   const n = state.name;
   kidNestYear(r, a);
   if(r.age === 5) pushEntry(a, `${r.name} starts school.`, {happy:2});
-  if(r.age === 18 && !r.edu){
+  if((r.age === 18 && !r.edu) || (r.age === 19 && r.collegeLater)){
+    const again = !!r.collegeLater; r.collegeLater = false;
     r.edu = "High School";
-    const keen = Math.random() < 0.45 + r.closeness / 300 + (hasTrait(r, "Ambitious") || hasTrait(r, "Wise") ? 0.15 : 0) - (hasTrait(r, "Flaky") ? 0.15 : 0);
+    const keen = again || Math.random() < 0.45 + r.closeness / 300 + (hasTrait(r, "Ambitious") || hasTrait(r, "Wise") ? 0.15 : 0) - (hasTrait(r, "Flaky") ? 0.15 : 0);
     if(keen){
       const tuition = inflR(36000, 1000), half = Math.round(tuition / 2);
-      const go = (paid, text, b, d) => { r.inCollege = true; r.movedOut = true; r.collegeEnd = r.age + 4; r.collegePaid = paid; bump(r, b); pushEntry(state.age, text, d || {}); };
+      const go = (paid, text, b, d) => { r.inCollege = true; r.movedOut = true; r.job = null; r.collegeEnd = r.age + 4; r.collegePaid = paid; bump(r, b); pushEntry(state.age, text, d || {}); };
       const opts = [];
       if(state.collegeFund > 0){ const use = Math.min(state.collegeFund, tuition); opts.push({label: use >= tuition ? `Pay it all from the college fund (${fmt(tuition)})` : `Use the college fund (${fmt(use)} of ${fmt(tuition)})`, run:() => { state.collegeFund -= use; go(use >= tuition, use >= tuition ? `${n}'s college fund pays for ${r.name}'s education.` : `${n}'s college fund covers ${fmt(use)} of ${r.name}'s tuition.`, use >= tuition ? 14 : 8, {happy:5}); }}); }
       if(canPay(tuition)) opts.push({label:`Pay all of it (${fmt(tuition)})`, run:() => { pay(tuition); go(true, `${n} pays ${r.name}'s way through college.`, 12, {happy:4}); }});
       if(canPay(half)) opts.push({label:`Cover half (${fmt(half)})`, run:() => { pay(half); go(false, `${n} covers half of ${r.name}'s tuition.`, 6, {happy:2}); }});
       opts.push({label:"They'll take out student loans", run:() => go(false, `${r.name} heads off to college on student loans.`, -3)});
       opts.push({label:"Push them to start working instead", run:() => { bump(r, -10); pushEntry(state.age, `${n} talks ${r.name} out of college and into the workforce.`, {}); }});
-      moments.push({w:4, prompt:`${r.name} graduates high school and gets into college. Tuition comes to about ${fmt(tuition)}.`, opts,
-        fallback:() => go(false, `${r.name} graduates high school and heads off to college on student loans.`, 0)});
+      // a decision this big waits a year rather than being made for you
+      moments.push({w:4, priority:true, prompt: again ? `After a gap year, ${r.name} is ready to start college. Tuition comes to about ${fmt(tuition)}.` : `${r.name} graduates high school and gets into college. Tuition comes to about ${fmt(tuition)}.`, opts,
+        fallback: again ? () => go(false, `${r.name} heads off to college on student loans.`, 0) : () => { r.collegeLater = true; pushEntry(a, `${r.name} graduates high school and takes a gap year before college.`, {happy:1}); }});
     } else pushEntry(a, `${r.name} graduates high school and heads straight into work.`, {happy:2});
   }
   if(r.inCollege && r.age >= r.collegeEnd){ r.inCollege = false; r.edu = "Bachelor"; pushEntry(a, `${r.name} graduates from college.`, {happy:4}); }
@@ -13406,7 +13415,9 @@ function checkup(silent){
     const lines = ["{n}'s checkup comes back clear.", "{n}'s checkup comes back clean, and the doctor has nothing to add.", "The doctor gives {n} a clean bill of health.",
       s >= 75 ? "{n}'s checkup goes well. The doctor says to keep doing whatever they're doing." : "{n}'s checkup finds nothing new, though the doctor suggests more exercise.",
       a >= 50 ? "{n}'s bloodwork and checkup all come back normal for their age." : "{n}'s checkup is quick and uneventful: all clear."];
-    pushEntry(a, freshLine('checkup', lines).replace('{n}', state.name), {happy:1});
+    const bad = s < 45 ? healthFactors().filter(f => !f[0] && !/^Family history|^Overdue/.test(f[1])).slice(0, 2).map(f => f[1].charAt(0).toLowerCase() + f[1].slice(1)) : [];
+    if(s < 45) pushEntry(a, `The doctor finds nothing new, but warns that ${state.name}'s overall health is poor${bad.length ? ' (' + bad.join('; ') + ')' : ''} and that it will take steady effort to build back up.`, {});
+    else pushEntry(a, freshLine('checkup', lines).replace('{n}', state.name), {happy:1});
   }
   return found;
 }
@@ -13503,6 +13514,8 @@ function healthYear(a, canPrompt){
     }
   }
   bodyYear(a, hb, ex);
+  // a young body slowly bounces back from rough patches, as long as no long-term illness is dragging it down
+  if(a >= 16 && a < 40 && state.stats.health < 65 && !state.crime.prison && !conds.some(c => ['chronic', 'cancer'].includes(CONDITIONS[c.key].kind)) && Math.random() < 0.4) applyDelta({health:1});
   if(!condOf('addiction') && a >= 14 && Math.random() < (hb.drink === 2 ? 0.08 : hb.drink === 1 ? 0.01 : 0) + (state.crime.record.some(r => r.crime === 'drug dealing') ? 0.03 : 0)){
     const c = addCondition('addiction', a); pushEntry(a, `${n}'s drinking has turned into an addiction.`, {happy:-4});
     if(canPrompt && treatmentPrompt(c)) canPrompt = false;
@@ -17064,7 +17077,11 @@ function workYear(a){
   const track = CAREERS[j.track], rank = track[j.rank];
   const stressHealth = Math.min(0, (rank.stress >= 70 ? -3 : rank.stress >= 50 ? -2 : rank.stress >= 30 ? -1 : 0) + (j.remote ? 1 : 0));   // working from home takes the edge off
   const stressHappy = Math.min(0, (rank.stress >= 70 ? -2 : rank.stress >= 50 ? -1 : 0) + (j.remote ? 1 : 0));
-  if(stressHealth || stressHappy) applyDelta({health:stressHealth, happy:stressHappy});
+  // stress wears on health in the years without a break from it; exercise helps the body cope
+  const stressHurts = stressHealth && !unwound(state.lastDone) && Math.random() < (exercisedThisYear() ? 0.3 : 0.6);
+  if(stressHurts || stressHappy) applyDelta({health: stressHurts ? stressHealth : 0, happy:stressHappy});
+  if(stressHurts && state.stats.health < 50 && Math.random() < 0.3) pushEntry(a, freshLine('stressHp', [`The pressure of work as ${rank.title} is wearing ${state.name} down. A real break, or some exercise, would help.`,
+    `${state.name} is running on fumes at work. Their doctor would tell them to take a vacation.`, `Long, tense days as ${rank.title} are taking a toll on ${state.name}'s health.`]), {});
   const info = TRACK_INFO[j.track] || {};
   if(info.maxAge && a >= info.maxAge){
     convertCoworkersToFriends(); state.job = null;
@@ -19124,6 +19141,8 @@ function r6CrimeHtml(){
 
 // a break-in at home: cash and sometimes a valuable taken; home insurance and valuables cover help
 function breakIn(a){
+  if(state.burgledAt === a) return;                // one break-in a year is plenty
+  state.burgledAt = a;
   const r = R6(), n = state.name, ownHome = state.assets.some(x => x.category === 'Homes' && !x.rental);
   const loss = inflR(rint(8, 30) * 100, 50), cover = ownHome && state.insurance.home ? 0.8 : 0;
   let text = `Someone breaks into ${n}'s ${ownHome ? 'home' : 'apartment'} while they are out${cover ? '; home insurance covers most of what was taken' : ''}.`, delta = {money:-Math.round(loss * (1 - cover)), happy:-5};
@@ -19836,6 +19855,8 @@ function hardTimesYear(a){
   const run = state.shortRun || 0;
   if(a < 18 || a > 66 || state.crime.prison || ED().program || run < 1 || (run < 2 && !state.shortBig)) return false;
   if(state.hardAge != null && a - state.hardAge < (state.shortBig ? 3 : 6)) return false;
+  const F = state.flow || {}, spent = (F.housing || 0) + (F.living || 0) + (F.kids || 0) + (F.insurance || 0);
+  if(state.job && state.job.salary > spent * 1.1) return false;          // a new job that covers the bills has already turned things around
   const n = state.name, owns = state.assets.some(x => x.category === 'Homes' && !x.rental);
   const opts = [];
   if(state.movedOut && parentsHome() && !owns && !hasRel('Spouse')) opts.push({label:'Move back in with family', run:() => moveBackHome(true)});
