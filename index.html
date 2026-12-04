@@ -11808,14 +11808,15 @@ function takeTrip(key){
   const r = Math.random(), mishap = 0.18 * cls.mishap * (d.rough ? 1.5 : 1);
   if(d.injury && Math.random() < d.injury){ addCondition('bone', state.age); text += ' A bad fall on the slopes ends in a broken bone.'; delta.health = -6; delta.happy = Math.round(happy / 2); }
   else if(r < mishap){
-    const m = pick(['lost', 'sick', 'robbed', 'cancel']);
+    const m = d.key === 'space' ? 'scrub' : pick(['lost', 'sick', 'robbed', 'cancel']);
+    if(m === 'scrub') text += ' Weather scrubs the first two launch attempts, and the wait frays the nerves.', delta.happy -= 3;
     if(m === 'lost') text += ' The airline loses their luggage for the whole trip.', delta.happy -= 3;
     if(m === 'sick') text += ' A bout of food poisoning wipes out two days.', delta.health = (delta.health || 0) - 4, delta.happy -= 3;
     if(m === 'robbed'){ const lossAmt = inflR(rint(2, 8) * 100, 10); text += ` A pickpocket gets away with ${fmt(lossAmt)}.`; delta.money -= lossAmt; delta.happy -= 2; }
     if(m === 'cancel'){ const extra = Math.round(cost * 0.2); text += ` A cancelled flight costs an extra ${fmt(extra)}.`; delta.money -= extra; delta.happy -= 2; }
   } else if(r < mishap + 0.2){
     const g = pick(['friend', 'romance', 'upgrade', 'inspired']);
-    if(g === 'romance' && !hasRel('Partner', 'Spouse') && state.age >= 18 && party.label === 'solo' && state.relationships.length < 60){ const p = newRel('Partner', {age:partnerAge(state.age + rint(-4, 4)), closeness:rint(40, 55), origin:'while traveling in ' + place}); text += ` A holiday romance with ${p.name} turns into something more.`; delta.happy += 5; }
+    if(g === 'romance' && !hasRel('Partner', 'Spouse') && state.age >= 18 && party.label === 'solo' && state.relationships.length < 60){ const p = newRel('Partner', {age:partnerAge(state.age + rint(-4, 4)), closeness:rint(40, 55), origin:d.key === 'space' ? 'on a space flight' : place.startsWith('around ') || place.startsWith('a cross-country') ? 'while traveling ' + (place.startsWith('around ') ? place : 'on ' + place) : 'while traveling in ' + place}); text += ` A holiday romance with ${p.name} turns into something more.`; delta.happy += 5; }
     else if(g === 'friend' && state.relationships.length < 60){ const f = newRel('Friend', {closeness:rint(35, 50), origin:'while traveling'}); text += ` They make a new friend, ${f.name}, along the way.`; delta.happy += 2; }
     else if(g === 'upgrade') text += ' A surprise upgrade makes it even better.', delta.happy += 3;
     else text += ' They come home full of new ideas.', delta.smarts = (delta.smarts || 0) + 2;
@@ -12565,7 +12566,7 @@ function lifeBits(r){
 }
 function relJobFor(r){
   const edu = r.edu || "High School";
-  const open = Object.keys(CAREERS).filter(k => k !== "Odd Jobs" && !(TRACK_INFO[k] || {}).star && trackOpen(k) && CAREERS[k][0].minAge <= r.age && EDU_RANK[edu] >= EDU_RANK[CAREERS[k][0].edu]);
+  const open = Object.keys(CAREERS).filter(k => k !== "Odd Jobs" && !(TRACK_INFO[k] || {}).star && !(k === "Military" && r.age > 35) && trackOpen(k) && CAREERS[k][0].minAge <= r.age && EDU_RANK[edu] >= EDU_RANK[CAREERS[k][0].edu]);
   return open.length ? {track: pick(open), rank: 0, years: 0} : null;
 }
 function relJobYear(r, a){
@@ -12624,7 +12625,7 @@ function childYear(r, a, moments){
   if(r.inCollege && r.age >= r.collegeEnd){ r.inCollege = false; r.edu = "Bachelor"; pushEntry(a, `${r.name} graduates from college.`, {happy:4}); }
   if(r.age >= 18 && !r.movedOut && Math.random() < (r.age >= 23 ? 0.5 : 0.2)){ r.movedOut = true; pushEntry(a, `${r.name} moves out to start a life of their own.`, {happy:-1}); emptyNestCheck(r, a); }
   if(r.age >= 18 && !r.inCollege && !r.runsBiz){
-    if(!r.job){ if(Math.random() < 0.5){ r.job = relJobFor(r); if(r.job) pushEntry(a, `${r.name} lands a job as ${relJobTitle(r)}.`, {happy:1}); } }
+    if(!r.job){ if(Math.random() < 0.5){ r.job = relJobFor(r); if(r.job) pushEntry(a, r.job.track === 'Military' ? `${r.name} enlists in the military as ${aan(relJobTitle(r))}.` : `${r.name} lands a job as ${relJobTitle(r)}.`, {happy:1}); } }
     else relJobYear(r, a);
   }
   if(r.spouse){
@@ -14121,7 +14122,7 @@ function prisonYear(a){
 function captureFugitive(a, newCrime){
   const k = CR(), why = k.wantedFor || {ing:'escaping prison', charge:'escaping prison'};
   k.wanted = false;
-  pushEntry(a, newCrime ? `Police arrest ${state.name} for ${newCrime.ing} and find they're still wanted for ${why.ing}.` : `Police finally catch up with ${state.name}, still wanted for ${why.ing}.`, {happy:-10});
+  pushEntry(a, newCrime ? `Police run ${state.name}'s name and find they're still wanted for ${why.ing}.` : `Police finally catch up with ${state.name}, still wanted for ${why.ing}.`, {happy:-10});
   if(why.record) addRecord({charge:why.record, felony:true}, false, 'prison');
   if(newCrime) addRecord(newCrime, false, 'prison');
   const years = (k.wantedYears || 1) + 3 + (newCrime ? (newCrime.felony ? rint((newCrime.years || [1, 3])[0], (newCrime.years || [1, 3])[1]) : 1) : 0);
@@ -14283,7 +14284,7 @@ function pleaStage(){
   opts.push({label: down ? 'Take the deal: plead to a misdemeanor (no felony record)' : 'Take the deal: plead guilty for a reduced sentence', run:() => { pushEntry(state.age, `${n} takes the plea deal.`, {happy:-2}); sentencing(true, down); }});
   opts.push({label:`Go to trial (${cs.lawyer.name.replace(/^The /, 'the ')} puts the odds of conviction near ${Math.round(p * 100)}%)`, run:() => trialStage()});
   if(cs.felony && !cs.jailed) opts.push({label:'Skip bail and run', run:() => {
-    const k = CR(); k.wanted = true; k.wantedYears = Math.max(1, Math.round((cs.years[0] + cs.years[1]) / 2)); k.wantedFor = {ing:'skipping bail on a ' + cs.charge + ' charge', charge:cs.charge, record:cs.charge}; k.heat = 100; k.case = null;
+    const k = CR(); k.wanted = true; k.wantedYears = Math.max(1, Math.round((cs.years[0] + cs.years[1]) / 2)); k.wantedFor = {ing:'skipping bail on ' + aan(cs.charge) + ' charge', charge:cs.charge, record:cs.charge}; k.heat = 100; k.case = null;
     pushEntry(state.age, `${n} skips bail and disappears${cs.bailPaid ? ', forfeiting ' + fmt(cs.bailPaid) : ''}. Every year on the run risks getting caught.`, {happy:-4});
   }});
   presentCustom(`The prosecutor offers ${n} a deal: ${down ? 'plead guilty to a misdemeanor and avoid a felony record' : 'plead guilty and serve about half the usual sentence'}.`, opts);
@@ -20285,7 +20286,7 @@ const CHAINS = {
           if(Math.random() < 0.5){ CR().heat = Math.min(100, CR().heat + 40); CR().arrests++; pushEntry(a, `The blackmailer goes to the police. ${state.name} is arrested.`, {happy:-8}); arrest(c, 0); endThread(th, 'Refused, and was turned in', 'bad'); }
           else { pushEntry(a, `${state.name} ignores the note, and nothing more comes of it.`, {happy:3}); endThread(th, 'Called the bluff', 'good'); }
         }},
-        {label: 'Turn themselves in', run: () => { CR().arrests++; pushEntry(a, `${state.name} walks into a police station and confesses.`, {happy:-4}); arrest(c, 0); endThread(th, 'Confessed to the police', 'mixed'); }},
+        {label: 'Turn themselves in', run: () => { CR().arrests++; pushEntry(a, `${state.name} walks into a police station and confesses to ${th.data.ing}.`, {happy:-4}); arrest(c, 0, 'confessed'); endThread(th, 'Confessed to the police', 'mixed'); }},
       ];
       if(canPay(want)) opts.unshift({label: `Pay them (${fmt(want)})`, run: () => { pay(want); pushEntry(a, `${state.name} pays ${fmt(want)} to keep the secret.`, {happy:-6}); nextStep(th, 'again', rint(1, 3), `Paid the blackmailer ${fmt(want)}`); th.data.want = want; }});
       presentCustom(`An anonymous note arrives: "I saw what you did. ${fmt(want)}, or the police hear about ${th.data.ing}."`, opts);
@@ -20725,6 +20726,8 @@ const MIL_BRANCHES = {
   marines: {name:'Marine Corps', titles:['Private','Lance Corporal','Sergeant','Second Lieutenant','Captain','Colonel','General'], combat:1.4, pay:1, minHealth:65, blurb:'first in, the most danger and glory, needs 65 health'},
 };
 const MIL = () => state.mil;
+// a military pension: 2.5% of final pay for each year served, from 20 years (half pay) up to 40 (full pay)
+const milPension = (salary, years) => years >= 20 ? Math.round((salary || 0) * 0.025 * Math.min(years, 40) / 100) * 100 : 0;
 const milActive = () => !!(state.mil && state.mil.status === 'active' && state.job && state.job.track === 'Military');
 const isVeteran = () => !!(state.mil && state.mil.status === 'veteran' && state.mil.discharge === 'honorable');
 const atWar = () => !!(state.world && (state.world.events || []).some(e => e.key === 'war'));
@@ -20775,7 +20778,7 @@ function milDischarge(kind, text){
   m.status = 'veteran'; m.discharge = kind; m.left = state.age;
   if(kind === 'honorable' && m.years >= 3 && !m.giUsed) m.gi = true;
   if(kind !== 'honorable') m.gi = false;
-  if(kind === 'honorable' && m.years >= 20) m.pension = Math.round((state.job && state.job.track === 'Military' ? state.job.salary : m.lastSalary || 0) * 0.5 / 100) * 100;
+  if(kind === 'honorable' && m.years >= 20) m.pension = milPension(state.job && state.job.track === 'Military' ? state.job.salary : m.lastSalary, m.years);
   if(state.job && state.job.track === 'Military'){ convertCoworkersToFriends(); state.job = null; }
   if(text) pushEntry(state.age, text, kind === 'honorable' ? {happy:6} : {happy:-8});
 }
@@ -20813,6 +20816,7 @@ function combatPrompt(a){
   ]);
   return true;
 }
+const milCap = rank => rank >= 5 ? 40 : 30;
 function militaryYear(a, canAsk){
   let m = MIL(); const j = state.job;
   // a career soldier from an old save or an inherited life
@@ -20822,7 +20826,7 @@ function militaryYear(a, canAsk){
   if(state.mil && state.mil.status === 'active' && !(j && j.track === 'Military')){      // left service some other way (retirement age, inheritance)
     state.mil.status = 'veteran'; state.mil.discharge = state.mil.discharge || 'honorable'; state.mil.left = a;
     if(state.mil.years >= 3 && !state.mil.giUsed) state.mil.gi = true;
-    if(state.mil.years >= 20 && state.mil.lastSalary) state.mil.pension = Math.round(state.mil.lastSalary * 0.5 / 100) * 100;
+    if(state.mil.years >= 20 && state.mil.lastSalary) state.mil.pension = milPension(state.mil.lastSalary, state.mil.years);
   }
   if(!milActive()){
     // the draft, in wartime
@@ -20840,8 +20844,25 @@ function militaryYear(a, canAsk){
   }
   m.years++; m.lastSalary = j.salary;
   j.title = milTitle(j.rank);
-  // deployments: dangerous in wartime, otherwise training, bases and peacekeeping
   const war = atWar(), b = MIL_BRANCHES[m.branch];
+  // mandatory retirement: 30 years of service for most, 40 for colonels and generals, and no one serves past 62
+  const cap = milCap(j.rank);
+  if(m.years >= cap || a >= 62){
+    const yrs = m.years;
+    milDischarge('honorable');
+    pushEntry(a, `${state.name} reaches the ${yrs >= cap ? cap + '-year service limit' : 'military age limit'} and retires from the ${b.name} after ${yrs} years${m.pension ? `, with a pension of ${fmt(m.pension)} a year` : ''}.`, {happy:6});
+    return false;
+  }
+  // classes on base, paid by tuition assistance, earn a degree by the end of the term
+  if(m.ta && a >= m.termEnd){
+    m.ta = false;
+    if(EDU_RANK[ED().level] < EDU_RANK.Bachelor){
+      degrees().push({degree:"Bachelor's", major:pick(['Business', 'Engineering', 'Computer Science', 'Communications']), tier:'state', schoolName:'State University (online)', tracks:[], age:a, gpa:clamp(Math.round(68 + state.stats.smarts * 0.25))});
+      setLevel('Bachelor');
+      pushEntry(a, `Between duties, ${state.name} finishes a bachelor's degree on the military's dime. The officer ranks are open now.`, {happy:6, smarts:3});
+    }
+  }
+  // deployments: dangerous in wartime, otherwise training, bases and peacekeeping
   if(Math.random() < (war ? 0.45 + b.combat * 0.2 : 0.18)){
     m.deployments++;
     const pay = Math.round(j.salary * (war ? 0.25 : 0.12));
@@ -20852,9 +20873,13 @@ function militaryYear(a, canAsk){
   if(a >= m.termEnd){
     if(!canAsk) return false;
     const bonus = inflR(rint(10, 30) * 1000, 1000);
-    const opts = [{label:`Reenlist for 4 more years (${fmt(bonus)} bonus)`, run:() => { m.termEnd = a + 4; state.money += bonus; pushEntry(a, `${state.name} reenlists for another four years.`, {happy:2}); }},
-      {label:'Leave as a veteran', run:() => milDischarge('honorable', `${state.name} completes their service and leaves the ${b.name} with an honorable discharge.`)}];
-    presentCustom(`${state.name}'s ${m.drafted ? 'draft service' : 'term of service'} is up after ${m.years} year${m.years === 1 ? '' : 's'}${m.years >= 20 ? ', enough for a military pension' : m.years >= 16 ? `. ${20 - m.years} more years would earn a lifetime pension` : ''}.`, opts);
+    const noDeg = EDU_RANK[ED().level] < EDU_RANK.Bachelor, left = Math.min(cap - m.years, 62 - a);
+    const opts = [{label:`Reenlist for 4 more years (${fmt(bonus)} bonus)`, run:() => { m.termEnd = a + 4; state.money += bonus; pushEntry(a, `${state.name} reenlists for another four years.`, {happy:2}); }}];
+    if(noDeg && left >= 4 && state.stats.smarts >= 45) opts.push({label:'Reenlist and take college classes on base (tuition paid, half the bonus)', run:() => { m.termEnd = a + 4; m.ta = true; state.money += Math.round(bonus / 2); pushEntry(a, `${state.name} reenlists for another four years and signs up for college classes on base.`, {happy:3}); }});
+    opts.push({label:'Leave as a veteran', run:() => milDischarge('honorable', `${state.name} completes their service and leaves the ${b.name} with an honorable discharge.`)});
+    const stuck = noDeg && j.rank >= 2 ? ` Without a degree, ${j.title} is as high as ${state.name} can rise.` : '';
+    const limit = left < 4 ? ` The service limit will end their career in ${left} year${left === 1 ? '' : 's'}.` : '';
+    presentCustom(`${state.name}'s ${m.drafted ? 'draft service' : 'term of service'} is up after ${m.years} year${m.years === 1 ? '' : 's'}${m.years >= 20 ? `, enough for a military pension (${fmt(milPension(j.salary, m.years))} a year now, more for each year served)` : m.years >= 16 ? `. ${20 - m.years} more years would earn a lifetime pension` : ''}.${stuck}${limit}`, opts);
     return true;
   }
   return false;
@@ -20881,7 +20906,7 @@ function milHtml(){
       (isVeteran() ? '<br>Benefits: ' + [m.gi ? 'GI Bill pays college tuition' : '', m.pension ? 'pension ' + fmt(m.pension) + '/yr' : '', 'hiring edge in police, fire, aviation and politics', 'voters trust veterans'].filter(Boolean).join(' · ') : '') + '</div></div>';
   }
   if(a < 17 || a > 35) return m ? h : '';
-  h += '<div class="invrow"><div class="owned">Serve 4 years, earn a salary, deploy around the world. Wartime brings danger and medals; an honorable discharge brings the GI Bill (free college), a hiring edge and, after 20 years, a pension. A degree lets you start as an officer.</div></div>';
+  h += '<div class="invrow"><div class="owned">Serve 4 years, earn a salary, deploy around the world. Wartime brings danger and medals; an honorable discharge brings the GI Bill (free college), a hiring edge and, after 20 years, a pension (2.5% of pay for each year served). Careers end at 30 years of service (40 for colonels and generals) or age 62. A degree lets you start as an officer, and classes on base can earn one.</div></div>';
   Object.keys(MIL_BRANCHES).forEach(k => {
     const b = MIL_BRANCHES[k], gE = enlistGap(k, false), gO = enlistGap(k, true);
     h += `<button class="opt" ${gE && gO ? 'disabled' : ''} onclick="enlistBranch('${k}')"><span>Join the ${b.name} <span class="sub-meta">${b.blurb}</span></span><span class="meta">${!gO ? 'as an officer' : !gE ? 'enlist' : needsTxt(gE)}</span></button>`;
@@ -22754,14 +22779,17 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-07-the-bank-checks', title:'The bank checks update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-08-full-service', title:'The full service update', date:'December 2026', groups:[
   ['Improvements',[
-    ['🏦', 'Banks now check your income before a mortgage or car loan. All your loan payments, including the new one, have to fit within about 45% of your income. For a rental, most of the expected rent counts.'],
-    ['🏘️', 'When a loan is out of reach, the button tells you the income you would need.'],
-    ['📵', 'Being canceled online now lasts. While the backlash runs, nothing you post goes viral, and new followers come slowly.'],
+    ['🎖️', 'Military careers now end at 30 years of service (40 for colonels and generals) or age 62, with a send-off and a pension.'],
+    ['💰', 'The military pension now grows with service: 2.5% of your pay for each year served. That is half pay at 20 years and three quarters at 30.'],
+    ['📚', 'Enlisted soldiers without a degree can reenlist and take college classes on base. A degree by the end of the term opens the officer ranks.'],
+    ['🚀', 'A space flight has its own kind of trouble: weather can scrub a launch. No more lost luggage at the edge of space.'],
   ]],
   ['Fixes',[
-    ['🎓', 'Grad school reads right: "starts an MBA program", "is accepted into a PhD program", "starts a master\'s program".'],
+    ['⚖️', 'Turning yourself in to a blackmailer\'s threat now counts as a confession, so it ends in a guilty plea instead of a trial.'],
+    ['🪖', 'Relatives no longer enlist in the military in middle age, and when they do enlist, the story says so.'],
+    ['✏️', 'Text fixes: "skipping bail on an armed robbery charge", and getting caught on the run no longer repeats the arrest.'],
   ]],
 ]};
 function whatsNewHtml(){
