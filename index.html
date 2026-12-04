@@ -3934,9 +3934,9 @@ CHOICE_EVENTS.push(
   [22,60,n=>`${n}'s landlord offers to renew at a higher rent.`,
     {label:'Pay the higher rent', delta:{money:-1200,happy:1}},
     {label:'Move somewhere cheaper', delta:{money:-600,happy:-3,smarts:1}}, 'renter'],
-  [20,40,n=>`A coworker invites ${n} to join a risky startup.`,
-    {label:'Take the leap', delta:{happy:5,smarts:3,money:-2500}},
-    {label:'Stay put', delta:{money:500,happy:-1}}, 'job&afford'],
+  [20,40,n=>`A coworker asks ${n} to put some savings and their weekends into a risky side startup.`,
+    {label:'Go for it', delta:{happy:5,smarts:3,money:-2500}},
+    {label:'Pass', delta:{happy:-1}}, 'job&afford'],
   [30,60,n=>`${n} has the chance to take a sabbatical.`,
     {label:'Take six months off', delta:{happy:9,health:4,money:-6000,smarts:2}},
     {label:'Keep climbing', delta:{money:800,health:-2}}, 'job&afford'],
@@ -11798,7 +11798,7 @@ function takeTrip(key){
   if(d.smarts) delta.smarts = d.smarts;
   if(d.fame) delta.fame = d.fame;
   party.who.forEach(r => bump(r, rint(6, 12)));
-  let text = `${n} travels ${party.label === 'solo' ? 'solo' : party.label} to ${place}${cls.mult > 1 && d.key !== 'space' ? ' in luxury' : cls.mult < 1 ? ' on a shoestring' : ''}${ownsJet() && !d.domestic ? ', flying their own jet' : ''}.`;
+  let text = `${n} travels ${party.label === 'solo' ? 'solo' : party.label} ${place.startsWith('around ') || place.startsWith('a cross-country') ? 'on ' + place.replace(/^around the world$/, 'a trip around the world') : 'to ' + place}${cls.mult > 1 && d.key !== 'space' ? ' in luxury' : cls.mult < 1 ? ' on a shoestring' : ''}${ownsJet() && !d.domestic ? ', flying their own jet' : ''}.`;
   // things that happen on the road
   const r = Math.random(), mishap = 0.18 * cls.mishap * (d.rough ? 1.5 : 1);
   if(d.injury && Math.random() < d.injury){ addCondition('bone', state.age); text += ' A bad fall on the slopes ends in a broken bone.'; delta.health = -6; delta.happy = Math.round(happy / 2); }
@@ -14043,7 +14043,7 @@ function commitCrime(key){
     const delta = {money: amt, happy: c.happy || (amt > 0 ? 3 : 1)};
     if(c.health) delta.health = c.health;
     pushEntry(state.age, amt > 0 ? `${n} gets away with ${c.ing} and comes out ${fmt(amt)} ahead.` : `${n} gets away with ${c.ing}.`, delta);
-    if(c.felony) openInvestigation(c, c.key === 'fraud' || c.key === 'tax' ? amt : 0);
+    if(c.felony) openInvestigation(c, amt);       // if they're charged later, the money is taken back
     if(c.felony && !hasThread('blackmail') && Math.random() < 0.3) seedThread('blackmail', {crime: c.key, ing: c.ing}, `Got away with ${c.ing}`, rint(1, 4), 'note');
   }
   render();
@@ -14228,7 +14228,7 @@ function arrest(c, amt, how){
   const ev = Math.max(25, Math.min(95, rint(42, 72) + k.heat / 6 + (how === 'investigation' ? 6 : 0) - k.skill / 8));
   const harsh = (state.world.laws || []).includes('toughCrime');
   k.case = {key:c.key, charge:c.charge, ing:c.ing, felony:!!c.felony, years:c.years || [1, 3], amt: amt || 0, evidence: Math.round(ev), witnesses: w, how: how || 'caught',
-    judge:{name:'Judge ' + pick(SURNAMES), temper: pick(harsh ? ['fair', 'harsh', 'harsh'] : ['lenient', 'fair', 'fair', 'harsh'])}, jailed:false, bail:0, bailPaid:0, lawyer:null};
+    judge:{name:'Judge ' + pick(SURNAMES), temper: pick(harsh ? ['fair', 'harsh', 'harsh'] : ['lenient', 'fair', 'fair', 'harsh'])}, jailed:false, bail:0, bailPaid:0, lawyer:null, confessed: how === 'confessed'};
   bailHearing();
 }
 // 1. bail
@@ -14250,8 +14250,8 @@ function jailLosesJob(){ if(state.job && Math.random() < 0.5){ const t = state.j
 // 2. a lawyer
 function lawyerStage(){
   const cs = CR().case, n = state.name;
-  const opts = lawyerOptions(cs.felony).filter(l => !l.cost || canPay(l.cost)).map(l => ({label: lawyerLabel(l), run:() => { hireLawyer(l); cs.lawyer = l; if(!l.pd) pushEntry(state.age, `${n} hires ${l.name} to defend them.`, {}); defenseStage(); }}));
-  presentCustom(`${n} needs a lawyer for the ${cs.charge} charge. Who will defend them?`, opts);
+  const opts = lawyerOptions(cs.felony).filter(l => !l.cost || canPay(l.cost)).map(l => ({label: lawyerLabel(l), run:() => { hireLawyer(l); cs.lawyer = l; if(!l.pd) pushEntry(state.age, `${n} hires ${l.name} to ${cs.confessed ? 'represent' : 'defend'} them.`, {}); cs.confessed ? pleaStage() : defenseStage(); }}));
+  presentCustom(cs.confessed ? `${n} has confessed to ${cs.charge}. A lawyer can still argue for a lighter sentence. Who will represent them?` : `${n} needs a lawyer for the ${cs.charge} charge. Who will defend them?`, opts);
 }
 // 3. evidence, witnesses and a defense strategy
 function defenseStage(){
@@ -14272,7 +14272,8 @@ function defenseStage(){
 // 4. the plea offer
 function pleaStage(){
   const cs = CR().case, n = state.name, p = convictChance(cs), opts = [];
-  const down = cs.felony && cs.evidence < 55;
+  const down = cs.felony && cs.evidence < 55 && cs.years[0] < 3;     // no prosecutor reduces armed robbery or smuggling to a misdemeanor
+  if(cs.confessed){ pushEntry(state.age, `Having confessed, ${n} pleads guilty.`, {}); return sentencing(true, false); }
   opts.push({label: down ? 'Take the deal: plead to a misdemeanor (no felony record)' : 'Take the deal: plead guilty for a reduced sentence', run:() => { pushEntry(state.age, `${n} takes the plea deal.`, {happy:-2}); sentencing(true, down); }});
   opts.push({label:`Go to trial (${cs.lawyer.name.replace(/^The /, 'the ')} puts the odds of conviction near ${Math.round(p * 100)}%)`, run:() => trialStage()});
   if(cs.felony && !cs.jailed) opts.push({label:'Skip bail and run', run:() => {
@@ -14295,7 +14296,7 @@ function trialStage(){
 function sentencing(plea, misdemeanor){
   const k = CR(), cs = k.case, n = state.name, priors = priorCount(), J = JUDGE_MULT[cs.judge.temper] * ((state.world.laws || []).includes('toughCrime') ? 1.3 : 1);
   const c = {key:cs.key, charge: misdemeanor ? cs.charge + ' (reduced to a misdemeanor)' : cs.charge, felony: cs.felony && !misdemeanor};
-  if(cs.amt > 0){ ensureCash(cs.amt); state.money -= cs.amt; pushEntry(state.age, `${n} is ordered to pay back ${fmt(cs.amt)} in restitution.`, {}); }
+  if(cs.amt > 0){ ensureCash(cs.amt); state.money -= cs.amt; pushEntry(state.age, ['dealing', 'smuggle'].includes(cs.key) ? `${n} forfeits ${fmt(cs.amt)} in criminal proceeds.` : `${n} is ordered to pay back ${fmt(cs.amt)} in restitution.`, {}); }
   const appeal = {age: state.age, used:false, felony: c.felony, pd: !!(cs.lawyer && cs.lawyer.pd), harsh: cs.judge.temper === 'harsh', charge: c.charge};
   if(!c.felony){
     if(Math.random() < 0.55){
@@ -15501,18 +15502,18 @@ function bizEventYear(a){
   } else if(kind === 'inspection'){
     const fine = inflR(rint(2, 12) * 1000, 100), fix = Math.round(fine * 1.5 / 100) * 100;
     presentCustom(`An inspector finds problems at ${n}'s business and issues a ${fmt(fine)} fine.`, [
-      {label:`Pay the fine (${fmt(fine)})`, run:() => pushEntry(state.age, `${n} pays the inspection fine.`, {money:-fine, happy:-1})},
-      {label:`Pay it and fix everything properly (${fmt(fine + fix)})`, run:() => { b.reputation = clampRep(b.reputation + 6); pushEntry(state.age, `${n} pays the fine and overhauls the business.`, {money:-(fine + fix)}); }},
+      {label:`Pay the fine (${fmt(fine)})`, run:() => pushEntry(state.age, `${n} pays a ${fmt(fine)} fine after an inspector finds problems at the business.`, {money:-fine, happy:-1})},
+      {label:`Pay it and fix everything properly (${fmt(fine + fix)})`, run:() => { b.reputation = clampRep(b.reputation + 6); pushEntry(state.age, `An inspector fines ${n}'s business ${fmt(fine)}. ${n} pays it and overhauls the place properly.`, {money:-(fine + fix)}); }},
       {label:`Slip the inspector ${fmt(Math.round(fine / 2))} to look away`, run:() => {
-        if(Math.random() < 0.7) pushEntry(state.age, `${n} quietly pays off the inspector.`, {money:-Math.round(fine / 2)});
+        if(Math.random() < 0.7) pushEntry(state.age, `An inspector finds problems at ${n}'s business, and ${n} quietly pays them ${fmt(Math.round(fine / 2))} to look away.`, {money:-Math.round(fine / 2)});
         else { addRecord({charge:'bribery', felony:false}, false, "fined " + fmt(fine * 3)); b.reputation = clampRep(b.reputation - 15); pushEntry(state.age, `${n} is caught bribing an inspector and fined ${fmt(fine * 3)}.`, {money:-fine * 3, happy:-6}); }
       }},
     ]);
   } else if(kind === 'supply'){
     const premium = Math.round(b.lastCosts * 0.06 / 100) * 100 || inflR(5000, 100);
     presentCustom(`A supply shortage hits ${n}'s business.`, [
-      {label:`Pay a premium to keep quality (${fmt(premium)})`, run:() => pushEntry(state.age, `${n} pays extra to keep the shelves stocked.`, {money:-premium})},
-      {label:"Use cheaper substitutes", run:() => { b.reputation = clampRep(b.reputation - 8); pushEntry(state.age, `${n} cuts corners on supplies, and customers notice.`, {}); }},
+      {label:`Pay a premium to keep quality (${fmt(premium)})`, run:() => pushEntry(state.age, `A supply shortage hits, and ${n} pays a ${fmt(premium)} premium to keep the business running without cutting corners.`, {money:-premium})},
+      {label:"Use cheaper substitutes", run:() => { b.reputation = clampRep(b.reputation - 8); pushEntry(state.age, `A supply shortage hits, and ${n} cuts corners with cheaper substitutes. Customers notice.`, {}); }},
     ]);
   } else if(kind === 'review'){
     if(Math.random() < 0.5){ b.reputation = clampRep(b.reputation + 10); pushEntry(a, `A glowing review of ${n}'s business goes viral.`, {happy:5}); return false; }
@@ -15841,7 +15842,9 @@ function yearlyFinances(a){
     } else if(student){
       flow.housing = fullRide ? 0 : Math.round(9000 * cum * L.mult * (1 + placeRent()) / 2);       // dorms, meal plans, shared apartments; a full ride includes room and board
     } else {
-      if(!ownsHome) flow.housing = Math.round(13000 * cum * L.rent * (spouse ? 1.3 : (a < 26 && !hasRel('Partner')) || state.sharing ? 0.6 : 1) * (felon() ? 1.1 : 1) * placeRent());   // young singles share with roommates; landlords charge felons more
+      const onBase = state.job && state.job.track === 'Military' && !(state.mil && state.mil.status && state.mil.status !== 'active');   // barracks or a housing allowance
+      if(!ownsHome && onBase) flow.housing = 0;
+      else if(!ownsHome) flow.housing = Math.round(13000 * cum * L.rent * (spouse ? 1.3 : (a < 26 && !hasRel('Partner')) || state.sharing ? 0.6 : 1) * (felon() ? 1.1 : 1) * placeRent());   // young singles share with roommates; landlords charge felons more
       flow.living = Math.round(11000 * cum * L.mult * (spouse ? 1.6 : 1) * placeCol()) + creepCost(income, !!spouse, false);   // food, transport, utilities, everything else, and more as income grows
       if(state.seniorHome){                      // the community's fee replaces rent and covers meals, and in assisted living the care too
         flow.living = Math.round(flow.living * (state.seniorHome === 'assisted' ? 0.3 : 0.45));
@@ -17422,7 +17425,7 @@ function birthdaysYear(a){
 // ---------- Personality: years of the same habit can shape who you are ----------
 const TRAIT_GROWTH = [
   ['Generous', () => { const v = (state.actStreak || {}).volunteer; return v && v.n >= 5 && v.last >= state.age - 1; }, n => `Five years of volunteering have changed ${n}: they have become a truly generous person.`],
-  ['Adventurous', () => TV().trips >= 5, n => `After ${TV().trips} trips abroad, ${n} has caught the travel bug for good and become adventurous.`],
+  ['Adventurous', () => TV().trips >= 5, n => `After ${TV().trips} trips, ${n} has caught the travel bug for good and become adventurous.`],
   ['Wise', () => state.age >= 60 && state.stats.smarts >= 70 && ((state.actCount || {}).read || 0) >= 10, n => `A lifetime of reading and living has made ${n} wise. People come to them for advice.`],
 ];
 function traitsYear(a){
@@ -17931,7 +17934,8 @@ function dropOut(ok){
 }
 const RECORD_BARRED = ['Law', 'Medicine', 'Education'];
 const trackOpen = t => { const g = (TRACK_INFO[t] || {}).gated; return !g || (state.world && (state.world.unlocked || []).includes(g)); };
-const recordBlocks = trackName => (RECORD_BARRED.includes(trackName) && felonyCount() > 0) || (!!(TRACK_INFO[trackName] || {}).clean && priorCount() > 0);
+const OFF_BOOKS = ['Retail', 'Culinary', 'Trades'];           // the only work a fugitive can get without a background check
+const recordBlocks = trackName => (RECORD_BARRED.includes(trackName) && felonyCount() > 0) || (!!(TRACK_INFO[trackName] || {}).clean && priorCount() > 0) || (!!state.crime.wanted && !OFF_BOOKS.includes(trackName));
 const oddsTxt = c => (c >= 70 ? 'good odds' : c >= 45 ? 'fair odds' : 'long shot') + ' (' + Math.round(c) + '%)';
 // What the job costs each year and how secure it is, from workYear's rules
 // yearly chance of a layoff; ten years with the same employer cuts it by 40%
@@ -19505,7 +19509,7 @@ function renderPanel(){
         const barred = recordBlocks(trackName), gap = rankGap(rank0, trackName), info = TRACK_INFO[trackName] || {};
         const tooOld = info.maxAge && a >= info.maxAge - 4;
         const ineligible = barred || tooOld || state.retired || a > 66 || !!gap;
-        const meta = barred ? 'needs a clean record' : tooOld ? upToAge(info.maxAge - 5) : state.retired ? 'not while retired' : a > 66 ? upToAge(66) : gap ? needsTxt(gap) : (startRankFor(trackName) ? 'as ' + CAREERS[trackName][startRankFor(trackName)].title + ' · ' : '') + fmt(startingSalary(trackName, startRankFor(trackName))) + '/yr';
+        const meta = barred ? (state.crime.wanted && !OFF_BOOKS.includes(trackName) ? 'not while wanted by police' : 'needs a clean record') : tooOld ? upToAge(info.maxAge - 5) : state.retired ? 'not while retired' : a > 66 ? upToAge(66) : gap ? needsTxt(gap) : (startRankFor(trackName) ? 'as ' + CAREERS[trackName][startRankFor(trackName)].title + ' · ' : '') + fmt(startingSalary(trackName, startRankFor(trackName))) + '/yr';
         const odds = already || ineligible || state.done['app_' + trackName] ? '' : ' · ' + oddsTxt(hireChance(trackName));
         h += opt(`${trackName} <span class="sub-meta">${rank0.title} → ${CAREERS[trackName][CAREERS[trackName].length - 1].title}${info.blurb ? ' · ' + info.blurb : ''}</span>`, meta + odds, `applyJob('${trackName}')`, already || state.done['app_'+trackName] || ineligible);
       }
@@ -20709,6 +20713,7 @@ function enlist(key, officer, how){
   if(state.edu.school && !state.edu.program){ state.edu.school = null; }
   const j = threadJob('Military', rank);
   j.salary = Math.round(j.salary * b.pay / 100) * 100;
+  if(!state.movedOut){ state.movedOut = true; state.homeChoice = 'out'; state.relationships.forEach(r => { if(['Mother', 'Father', 'Sibling'].includes(r.type)) r.livingTogether = false; }); }   // service members live on base
   const prev = state.mil;
   state.mil = {branch:key, officer:!!officer, start:a, termEnd:a + (how === 'draft' ? 2 : 4), years: prev ? prev.years : 0, deployments: prev ? prev.deployments : 0, combat: prev ? prev.combat : 0,
     medals: prev ? prev.medals : [], status:'active', discharge:null, gi: prev ? prev.gi : false, giUsed: prev ? prev.giUsed : false, drafted: how === 'draft'};
@@ -20776,6 +20781,7 @@ function militaryYear(a, canAsk){
   let m = MIL(); const j = state.job;
   // a career soldier from an old save or an inherited life
   if(j && j.track === 'Military' && (!m || m.status !== 'active')) m = state.mil = Object.assign(m || {branch:'army', medals:[], deployments:0, combat:0, years:0, gi:false}, {status:'active', discharge:null, start:a, termEnd:a + 4});
+  if(j && j.track === 'Military' && !state.movedOut){ state.movedOut = true; state.homeChoice = 'out'; state.relationships.forEach(r => { if(['Mother', 'Father', 'Sibling'].includes(r.type)) r.livingTogether = false; }); }   // older saves: on base, not at home
   if(state.mil && state.mil.pension && state.mil.status === 'veteran'){ state.mil.pension = Math.round(state.mil.pension * (1 + Math.max(0, yrInfl())) / 100) * 100; state.money += state.mil.pension; }
   if(state.mil && state.mil.status === 'active' && !(j && j.track === 'Military')){      // left service some other way (retirement age, inheritance)
     state.mil.status = 'veteran'; state.mil.discharge = state.mil.discharge || 'honorable'; state.mil.left = a;
@@ -21233,14 +21239,14 @@ const CROSSROADS = [
       }},
     ]);
   }},
-  {key:'abroad', min:24, max:55, cond:() => !worldHas('pandemic') && !felon() && state.relationships.some(r => (r.type === 'Partner' || r.type === 'Spouse') && r.closeness >= 40), run(a){
+  {key:'abroad', min:24, max:55, cond:() => !worldHas('pandemic') && !felon() && !state.crime.probation && !(state.job && ['Military', 'Politics'].includes(state.job.track)) && state.relationships.some(r => (r.type === 'Partner' || r.type === 'Spouse') && r.closeness >= 40), run(a){
     const p = state.relationships.find(r => r.type === 'Partner' || r.type === 'Spouse'), place = pick(CITIES.concat(['Tokyo', 'Sydney', 'London', 'Paris']));
     return presentCrossroads('Follow love abroad?', `${p.name} has been offered a dream job in ${place} and asks ${state.name} to come along.`, [
-      {label:`Move to ${place} with ${p.name}`, pros:[`a stronger bond with ${p.name}`, 'an adventure abroad'], cons:[state.job ? 'leave your job behind' : 'start over', 'friends and family far away'], run:() => {
+      {label:`Move to ${place} with ${p.name}`, pros:[`a stronger bond with ${p.name}`, 'a few years of adventure abroad'], cons:[state.job ? 'leave your job behind' : 'start over', 'friends and family far away'], run:() => {
         if(state.job){ leaveRoleFor('abroad'); convertCoworkersToFriends(); state.job = null; }
         bump(p, 20); drift(['Friend', 'Coworker', 'Contact'], 55); bondDelta(['Mother', 'Father', 'Sibling'], -15);
-        pushEntry(a, `${state.name} and ${p.name} move to ${place}.`, {happy:10});
-        seedThread('xr', {kind:'abroad', place, rel:p.id, who:p.name}, `Moved to ${place} with ${p.name}`, rint(1, 3), 'abroad');
+        pushEntry(a, `${state.name} and ${p.name} pack up for a few years in ${place}, where ${p.name} has a dream job.`, {happy:10});
+        seedThread('xr', {kind:'abroad', place, rel:p.id, who:p.name}, `A few years in ${place} with ${p.name}`, rint(1, 3), 'abroad');
       }},
       {label:'Stay, and hope it survives', pros:['keep your life as it is'], cons:[`${p.name} may not wait`], run:() => {
         if(Math.random() < 0.5){ pushEntry(a, `${p.name} takes the job in ${place} anyway, and the relationship can't survive the distance.`, {happy:-6}); endRelationship(p, {byThem:true, quiet:true}); }
@@ -21506,7 +21512,7 @@ function crossroadsYear(a){
 }
 // what the big decisions led to, years later
 CHAINS.xr = {
-  title: th => ({soldco:'Selling ' + th.data.name, keepco:'Keeping ' + th.data.name, allin:'Going all in', idea:'The idea not chased', topjob:'The top job', abroad:'A life in ' + th.data.place, orphans:'Raising two more', tv:'Life on TV', heirloom:'The family restaurant', calling:'Following a calling', firstlove:'A first love', nobaby:'No children', witness:'Witness protection', silent:'The silence', kidney:'A kidney', sail:'Around the world', buyout:'The buyout', stayed:'Staying through layoffs', retrained:'Retraining for AI', automate:'Racing the robots', buylow:'Buying in the crash', sellhigh:'Selling at the top', pioneer:'A new industry', crashbuy:'Buying the crash'})[th.data.kind] || 'A crossroads',
+  title: th => ({soldco:'Selling ' + th.data.name, keepco:'Keeping ' + th.data.name, allin:'Going all in', idea:'The idea not chased', topjob:'The top job', abroad:'Years in ' + th.data.place, orphans:'Raising two more', tv:'Life on TV', heirloom:'The family restaurant', calling:'Following a calling', firstlove:'A first love', nobaby:'No children', witness:'Witness protection', silent:'The silence', kidney:'A kidney', sail:'Around the world', buyout:'The buyout', stayed:'Staying through layoffs', retrained:'Retraining for AI', automate:'Racing the robots', buylow:'Buying in the crash', sellhigh:'Selling at the top', pioneer:'A new industry', crashbuy:'Buying the crash'})[th.data.kind] || 'A crossroads',
   heirloom(th, a){
     const b = state.business;
     if(!b || bizName(b) !== th.data.name) return endThread(th, `${th.data.name} changed hands`, 'mixed');
@@ -21635,15 +21641,17 @@ CHAINS.xr = {
     endThread(th, 'They thrived at the top', 'good');
   },
   abroad(th, a){
-    const p = thRel(th);
+    const p = thRel(th), place = th.data.place, home = placeName(state.place), with_ = p ? ` and ${p.name}` : '';
+    state.lastMoveAge = a;
     if(Math.random() < 0.6){
-      if(!state.job && state.age < 64){ const track = pick(['Business', 'Education', 'Technology', 'Culinary']), rank = Math.max(0, bestRankFor(track, 2)); if(!rankGap(CAREERS[track][rank], track)) threadJob(track, rank); }
-      if(p) bump(p, 10); newRel('Friend', {age: clampAge(a + rint(-5, 5)), closeness:50, origin:'in ' + th.data.place});
-      pushEntry(a, `${state.name} builds a happy life in ${th.data.place}${state.job ? ', working as ' + state.job.title : ''}.`, {happy:10});
-      return endThread(th, `Built a happy life in ${th.data.place}`, 'good');
+      if(p) bump(p, 10); newRel('Friend', {age: clampAge(a + rint(-5, 5)), closeness:50, origin:'in ' + place});
+      let work = '';
+      if(!state.job && state.age < 64){ const track = pick(['Business', 'Education', 'Technology', 'Culinary']), rank = Math.max(0, bestRankFor(track, 2)); if(!rankGap(CAREERS[track][rank], track)){ threadJob(track, rank); if(state.job) work = `, and the time abroad helps ${state.name} land a job as ${/^[aeiou]/i.test(state.job.title) ? 'an' : 'a'} ${state.job.title.toLowerCase()}`; } }
+      pushEntry(a, `After their years in ${place}, ${state.name}${with_} ${p ? 'come' : 'comes'} home to ${home} with stories to tell and a friend for life${work}.`, {happy:10});
+      return endThread(th, `Loved their years in ${place}`, 'good');
     }
-    pushEntry(a, `${state.name} never quite feels at home in ${th.data.place}.`, {happy:-8});
-    endThread(th, `Homesick in ${th.data.place}`, p ? 'mixed' : 'bad');
+    pushEntry(a, `${state.name} never quite feels at home in ${place}, and they move back to ${home} sooner than planned.`, {happy:-8});
+    endThread(th, `Homesick in ${place}`, p ? 'mixed' : 'bad');
   },
   orphans(th, a){
     const kids = state.relationships.filter(r => r.adopted && r.type === 'Child');
@@ -22051,7 +22059,7 @@ const pctTxt = p => `<span class="${p >= 0 ? 'up' : 'down'}">${p >= 0 ? '▲' : 
 function histReturn(m, years){ const h = m.hist || []; return h.length > years ? h[h.length - 1] / h[h.length - 1 - years] - 1 : null; }
 // after each year's prices: history, analyst views and splits
 function marketAfterYear(a){
-  const wf = wfx(), news = state.marketNews || [];
+  const wf = wfx(), news = state.marketNews || [], splits = [];
   ALL_INSTR.forEach(x => {
     const m = state.market[x.key]; if(!m) return;
     m.hist = (m.hist && m.hist.length ? m.hist : [m.prev]).concat([m.price]).slice(-30);
@@ -22064,7 +22072,7 @@ function marketAfterYear(a){
       if(state.portfolio[x.key]) state.portfolio[x.key] *= 10;
       state.orders.forEach(o => { if(o.key === x.key){ o.trigger = o.trigger / 10; if(o.units) o.units *= 10; } });
       news.push({text: x.name + ' announces a 10-for-1 stock split', up: true, key: x.key});
-      if(state.portfolio[x.key]) pushEntry(a, `${x.name} splits its stock 10-for-1. ${state.name} now holds ten times as many shares at a tenth of the price.`, {});
+      if(state.portfolio[x.key]) splits.push(x.name);
     }
     // a share that sinks under a dollar gets a reverse split, so the value held is the same but the price reads normally
     if(x.type === 'stock' && m.price < 1){
@@ -22088,6 +22096,12 @@ function marketAfterYear(a){
       news.push({text: `${x.name} collapses, and a new team relaunches it from scratch`, up: false, key: x.key});
     }
   });
+  // one line for the year's splits; the explanation only the first time
+  if(splits.length){
+    const names = splits.length > 1 ? splits.slice(0, -1).join(', ') + ' and ' + splits[splits.length - 1] : splits[0];
+    pushEntry(a, `${names} split${splits.length > 1 ? ' their' : 's its'} stock 10-for-1.${state.splitSeen ? '' : ` ${state.name} now holds ten times as many shares at a tenth of the price, worth the same as before.`}`, {});
+    state.splitSeen = true;
+  }
   state.marketNews = news;
 }
 const RATING_CLS = {Buy:'up', Sell:'down', Hold:''};
@@ -22699,23 +22713,20 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-03-safety-net', title:'Safety net update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-04-day-in-court', title:'Day in court update', date:'December 2026', groups:[
   ['Improvements',[
-    ['🏠', "If you fall two years behind on a mortgage and the home is worth more than you owe, you sell it on the open market and keep the difference, instead of losing it at auction."],
-    ['🧾', 'Before debts force bankruptcy, a property with enough equity to cover them is sold first, starting with investment property.'],
-    ['🆘', 'When money runs out, the hard-times choices now include selling a property you have real equity in.'],
-    ['💍', "A divorce buyout of your spouse's half of the house now refinances the mortgage over 30 years, instead of a 10-year loan nobody could repay."],
-    ['🩺', 'The full poor-health warning at a checkup comes when it is news. Later visits give a short reminder.'],
+    ['⚖️', 'If you turn yourself in, you plead guilty and go straight to sentencing with a lighter sentence. There is no jury trial for a crime you confessed to.'],
+    ['💰', 'Money from any felony you got away with is taken back if detectives charge you for it later. Drug and smuggling money is forfeited, and stolen money goes back as restitution.'],
+    ['🏦', 'Prosecutors no longer reduce armed robbery or smuggling to a misdemeanor in a plea deal.'],
+    ['🚔', 'While you are on the run, the only jobs you can get are ones without a background check: retail, kitchens and the trades.'],
+    ['🪖', 'Enlisting moves you out of your parents\' home and onto base, and active-duty housing is covered.'],
+    ['✈️', 'Following your partner abroad is now a few years overseas, then a return home, and the log tells the whole story.'],
   ]],
   ['Fixes',[
-    ['🔑', "Floods, roof repairs, block parties and other home events only happen at a home you live in, not a rental you own somewhere else."],
-    ['🛋️', 'Landlord and roommate events no longer happen while you live with your parents, and roommate trouble needs you to be single.'],
-    ['📉', 'A new recession can no longer start in the same year the last one ends.'],
-    ['⚖️', "You can't be sued by a former landlord unless you rent, and lawsuits against you are spaced years apart."],
-    ['🎓', "The note about tuition going on student loans now appears once per degree instead of every year."],
-    ['💊', "A child's treatment no longer stops for lack of money. Their parents pay for it."],
-    ['🌪️', 'Storm damage now says what the repairs cost.'],
-    ['🎰', 'The casino, whistleblower and stolen-kiss outcomes now say what happened.'],
+    ['📈', 'Stock splits in a year now share one line, and only the first explains what a split means.'],
+    ['🧾', 'Business inspection and supply-shortage outcomes now say what happened and what it cost.'],
+    ['🌍', 'A luxury trip reads "travels on a trip around the world" instead of "to around the world".'],
+    ['🚀', 'The "risky startup" event no longer says you joined a startup while you kept your old job.'],
   ]],
 ]};
 function whatsNewHtml(){
