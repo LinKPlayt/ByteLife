@@ -5266,7 +5266,8 @@ const placeOf = k => PLACES.find(p => p.key === k) || PLACES[0];
 const curPlace = () => placeOf(state && state.place);
 const placeName = k => placeOf(k).name;
 const placeTitle = k => { const n = placeName(k); return n.charAt(0).toUpperCase() + n.slice(1); };
-const aan = w => (/^[aeiou]/i.test(w) && !/^(uni|use|eu|one)/i.test(w) ? 'an ' : 'a ') + w;
+// "a" or "an" before a word or number, by how it sounds
+const aan = w => { w = String(w); return (/^(8|11(?!\d)|18(?!\d))/.test(w) || (/^[aeiou]/i.test(w) && !/^(uni|use|usu|eu|one|once)/i.test(w)) || /^(hour|honest|heir)/i.test(w) ? 'an ' : 'a ') + w; };
 const placeTrack = (t, p) => ((p || curPlace()).tracks || {})[t] || {};
 const placePay = (t, p) => { p = p || curPlace(); return t === 'Military' ? 1 : p.pay * (1 + (placeTrack(t, p).pay || 0)) * (1 + cityHeat(p.key) / 2); };
 const placeHire = (t, p) => { p = p || curPlace(); return (p.hire || 0) + (placeTrack(t, p).hire || 0) + Math.round(cityHeat(p.key) * 40); };
@@ -5440,7 +5441,7 @@ function relocate(key, o){
   const j = state.job;
   if(j && o.job){
     const ratio = placePay(j.track, p) / placePay(j.track, placeOf(from));
-    if(o.job === 'remote'){ j.remote = true; j.salary = Math.round(j.salary * Math.min(1, Math.max(0.85, ratio)) / 100) * 100; bits.push(`keeps working remotely as ${j.title.toLowerCase()}`); }
+    if(o.job === 'remote'){ j.remote = true; j.salary = Math.round(j.salary * Math.min(1, Math.max(0.85, ratio)) / 100) * 100; bits.push(`keeps working remotely as ${aan(j.title.toLowerCase())}`); }
     else if(o.job === 'transfer'){ j.salary = Math.round(j.salary * ratio / 100) * 100; j.remote = false; bits.push(`transfers with work at ${fmt(j.salary)} a year`); state.peakSalary = Math.max(state.peakSalary, j.salary); }
     else if(o.job === 'offer'){ j.salary = o.salary; j.remote = false; j.years = 0; bits.push(`starts a new job there at ${fmt(j.salary)} a year`); state.peakSalary = Math.max(state.peakSalary, j.salary); }
     else if(o.job === 'quit'){ bits.push(`leaves the job as ${j.title.toLowerCase()}`); leaveRoleFor('move'); convertCoworkersToFriends(); state.job = null; }
@@ -5984,7 +5985,7 @@ function buyListing(id, financed){
   state.assets[state.assets.length - 1].seed = l.id; state.assets[state.assets.length - 1].builtCond = l.cond; state.assets[state.assets.length - 1].builtYear = curYear();
   state.listings = state.listings.filter(x => x.id !== id);
   const gap = l.fair - l.price;
-  pushEntry(state.age, `${state.name} buys a ${l.units > 1 ? l.units + '-unit ' : ''}${t.name.toLowerCase()} in a ${loc.name.toLowerCase()} area for ${fmt(l.price)}${financed ? ' with a mortgage' : ' in cash'}${gap > l.fair * 0.05 ? ', well below what it is worth' : gap < -l.fair * 0.05 ? ', paying over the odds' : ''}.`, {happy:4});
+  pushEntry(state.age, `${state.name} buys ${aan((l.units > 1 ? l.units + '-unit ' : '') + t.name.toLowerCase())} in ${aan(loc.name.toLowerCase())} area for ${fmt(l.price)}${financed ? ' with a mortgage' : ' in cash'}${gap > l.fair * 0.05 ? ', well below what it is worth' : gap < -l.fair * 0.05 ? ', paying over the odds' : ''}.`, {happy:4});
   render();
 }
 function rentalNormalize(x){
@@ -10791,7 +10792,7 @@ function homeStyle(id, s){
   const x = findHome(id); if(!x || state.crime.prison || x.style === s || state.done['hs_' + id]) return;
   const c = Math.round((5000 * state.econ.cumInflation + x.value * 0.01) / 100) * 100; if(!ensureCash(c)) return;
   state.money -= c; x.style = s; state.done['hs_' + id] = true;
-  pushEntry(state.age, `${state.name} redecorates ${homeLabel(x)} in a ${s.toLowerCase()} style.`, {happy:3});
+  pushEntry(state.age, `${state.name} redecorates ${homeLabel(x)} in ${aan(s.toLowerCase())} style.`, {happy:3});
   render();
 }
 function homeFurnish(id, i){
@@ -11820,7 +11821,7 @@ function takeTrip(key){
   if(!delta.money) delete delta.money;
   pushEntry(state.age, text + ` (${fmt(cost)})`, delta);
   const milestone = {5:'seasoned traveler', 12:'true globetrotter', 20:'legendary explorer'}[tv.places.length];
-  if(firstTime && milestone) pushEntry(state.age, `${n} has now been to ${tv.places.length} places, a ${milestone}.`, {happy:5});
+  if(firstTime && milestone) pushEntry(state.age, `${n} has now been to ${tv.places.length} places, ${aan(milestone)}.`, {happy:5});
   render();
 }
 function travelHtml(){
@@ -12035,7 +12036,7 @@ function fameAct(key){
 function acceptDeal(id){
   const f = FM(), d = f.offers.find(x => x.id === id); if(!d) return;
   f.offers = f.offers.filter(x => x.id !== id);
-  pushEntry(state.age, `${state.name} signs a ${d.kind} with ${d.brand} for ${fmt(d.pay)}.`, {money:d.pay, fame:2, image:-2, happy:4});
+  pushEntry(state.age, `${state.name} signs ${aan(d.kind)} with ${d.brand} for ${fmt(d.pay)}.`, {money:d.pay, fame:2, image:-2, happy:4});
   render();
 }
 function declineDeal(id){ const f = FM(); f.offers = f.offers.filter(x => x.id !== id); renderPanel(); }
@@ -12160,7 +12161,7 @@ function getPet(speciesKey, how){
   const cost = petCost(s, how); if(!ensureCash(cost)) return;
   state.money -= cost; state.done['pet_' + how] = true;
   const p = how === 'buy' ? newPet(speciesKey, {age:0, pedigree:true, bond:50}) : newPet(speciesKey, {age: rint(0, Math.max(1, Math.round(s.life[0] / 2))), bond:35});
-  pushEntry(state.age, how === 'buy' ? `${state.name} brings home ${p.name}, a pedigree ${petLabel(p)} from a breeder.` : `${state.name} adopts ${p.name}, a ${p.age > 1 ? p.age + '-year-old ' : ''}${petLabel(p)}, from the shelter.`, {happy: 6 + s.happy});
+  pushEntry(state.age, how === 'buy' ? `${state.name} brings home ${p.name}, a pedigree ${petLabel(p)} from a breeder.` : `${state.name} adopts ${p.name}, ${aan((p.age > 1 ? p.age + '-year-old ' : '') + petLabel(p))}, from the shelter.`, {happy: 6 + s.happy});
   state.socMenu = null;
   render();
 }
@@ -12740,7 +12741,7 @@ function openNameModal(r, isNew){
   nameTarget = {id:r.id, isNew, born:state.age - r.age};
   const word = r.gender === 'female' ? 'girl' : r.gender === 'male' ? 'boy' : 'baby';
   document.getElementById('nameTitle').innerHTML = isNew
-    ? (r.age === 0 ? `It's a ${word}! What will ${state.name} name ${r.gender === 'female' ? 'her' : r.gender === 'male' ? 'him' : 'them'}?` : `${r.name}, age ${r.age}, joins the family. Keep their name, or choose a new one?`)
+    ? (r.age === 0 ? `It's ${aan(word)}! What will ${state.name} name ${r.gender === 'female' ? 'her' : r.gender === 'male' ? 'him' : 'them'}?` : `${r.name}, age ${r.age}, joins the family. Keep their name, or choose a new one?`)
     : `Choose a new name for ${state.name}'s ${relLabel(r)}, ${r.name}.`;
   document.getElementById('nameNo').textContent = isNew ? 'Keep ' + r.name : 'Cancel';
   const inp = document.getElementById('kidName');
@@ -13358,6 +13359,7 @@ const CANCER_TREATMENTS = [
 ];
 const H = () => state.health;
 const condOf = key => H().conditions.find(c => c.key === key);
+const demKnown = () => { const c = condOf('dementia'); return !!(c && c.known); };
 // a child living at home has their medical bills paid by their parents
 const parentsPayMedical = () => !state.movedOut && state.age < 18 && state.relationships.some(r => r.type === 'Mother' || r.type === 'Father');
 const medCost = n => parentsPayMedical() ? 0 : Math.round(inflR(n, 10) * (state.insurance.health ? 0.2 : 1));
@@ -13565,7 +13567,7 @@ function healthYear(a, canPrompt){
     const resolve = c.treated ? (d.resolveTreated || d.resolve || 0) : (d.resolve || 0);
     if(resolve && Math.random() < resolve * (d.mood && state.stats.happy > 55 ? 1.5 : 1)){
       H().conditions = H().conditions.filter(x => x !== c);
-      if(c.known) pushEntry(a, `${n}'s ${d.name.replace(/^(an?|the) /, '')} ${d.mood ? 'lifts' : 'clears up'}.`, {happy:5});
+      if(c.known){ const nm = d.name.replace(/^(an?|the) /, ''), pl = /s$/.test(nm) && !/(diabetes|arthritis|PTSD)$/.test(nm); pushEntry(a, `${n}'s ${nm} ${d.mood ? (pl ? 'lift' : 'lifts') : (pl ? 'clear up' : 'clears up')}.`, {happy:5}); }
     }
   });
   // failing health brings a blunt warning from the doctor, and a way back, every few years while it lasts
@@ -14246,7 +14248,7 @@ function bailHearing(){
   const bond = Math.round(bail * 0.1);
   if(canPay(bond)) opts.push({label:`Use a bail bondsman (${fmt(bond)}, not refundable)`, run:() => { pay(bond); pushEntry(state.age, `A bail bondsman posts ${n}'s bail for a ${fmt(bond)} fee.`, {}); lawyerStage(); }});
   opts.push({label:'Stay in jail until trial', run:() => { cs.jailed = true; pushEntry(state.age, `${n} can't make bail and waits for trial behind bars.`, {happy:-6}); jailLosesJob(); lawyerStage(); }});
-  presentCustom(`${n} is charged with ${cs.charge}, a felony. ${cs.judge.name}, known as a ${cs.judge.temper} judge, sets bail at ${fmt(bail)}.`, opts);
+  presentCustom(`${n} is charged with ${cs.charge}, a felony. ${cs.judge.name}, known as ${aan(cs.judge.temper)} judge, sets bail at ${fmt(bail)}.`, opts);
 }
 function jailLosesJob(){ if(state.job && Math.random() < 0.5){ const t = state.job.title; leaveRoleFor('jail'); convertCoworkersToFriends(); state.job = null; pushEntry(state.age, `${state.name} loses their job as ${t} while sitting in jail.`, {happy:-4}); } }
 // 2. a lawyer
@@ -15061,17 +15063,24 @@ function tickerFor(name){
   while(state.market[t]) t = base.slice(0, 3) + (n++);
   return t;
 }
+// why a new business can't be started right now ('' when it can)
+function bizBlock(){
+  if(state.job && state.job.track === 'Military') return 'while on active duty';
+  if(atSea()) return 'while sailing around the world';
+  if(demKnown()) return 'after a dementia diagnosis';
+  return '';
+}
 function startBusiness(typeKey){
   const t = bizType(typeKey);
   if(felon() && LICENSED_BIZ.includes(typeKey)) return;
-  if(!t || state.business || state.money < bizCost(t) || state.age < 18) return;
+  if(!t || state.business || state.money < bizCost(t) || state.age < 18 || bizBlock()) return;
   const typed = document.getElementById('bizName');
   const name = cleanName(typed && typed.value) || suggestBizName(typeKey);
   state.money -= bizCost(t);
   const hobbyKey = Object.keys(HOBBY_BUSINESS).find(k => HOBBY_BUSINESS[k] === typeKey);
   const mastered = hobbyKey && state.hobbies[hobbyKey] && state.hobbies[hobbyKey].level >= 70;
   state.business = bizNormalize({city:state.place, type:typeKey, employees:0, locations:1, price:'normal', marketing:0, reputation: mastered ? 70 : 55, value: Math.round(bizCost(t) * (mastered ? 1.3 : 1)), startAge:state.age, lastProfit:null, name});
-  pushEntry(state.age, `${state.name} opens ${name}, a ${t.name.toLowerCase()}${mastered ? ', putting years of hard-won expertise to work' : ''}.`, {happy:6});
+  pushEntry(state.age, `${state.name} opens ${name}, ${aan(t.name.toLowerCase())}${mastered ? ', putting years of hard-won expertise to work' : ''}.`, {happy:6});
   render();
 }
 function hireEmployee(n){
@@ -15936,7 +15945,7 @@ function yearlyFinances(a){
   if(net < 0 && !e.program && state.lifestyle !== 'frugal' && !state.tipFrugal && state.money < 0){
     state.tipFrugal = true;
     const big = state.lifestyle === 'luxury' || state.lifestyle === 'lavish';
-    pushEntry(a, big ? `Money is tight. Scaling back from a ${LIFESTYLES[state.lifestyle].label.toLowerCase()} lifestyle in the Bank tab would cut ${state.name}'s living costs by ${state.lifestyle === 'luxury' ? 'more than half' : 'about a third'}.` : `Money is tight. Switching to a frugal lifestyle in the Bank tab would cut ${state.name}'s living costs by about a third.`, {});
+    pushEntry(a, big ? `Money is tight. Scaling back from ${aan(LIFESTYLES[state.lifestyle].label.toLowerCase())} lifestyle in the Bank tab would cut ${state.name}'s living costs by ${state.lifestyle === 'luxury' ? 'more than half' : 'about a third'}.` : `Money is tight. Switching to a frugal lifestyle in the Bank tab would cut ${state.name}'s living costs by about a third.`, {});
   }
   // a minor's shortfall is their parents' problem
   if(a < 18 && state.money < 0 && !jailed && state.relationships.some(r => r.type === 'Mother' || r.type === 'Father')) pushEntry(a, `${state.name}'s parents quietly cover the ${fmt(-state.money)} they owe.`, {money:-state.money, family:-2});
@@ -16586,7 +16595,7 @@ function choosePayment(c, major){
     opts.push({label:`Pay ${fmt(cost)}/yr as you go`, run:() => enrollProgram(c, major, 'cash', aid)});
     opts.push({label:`Student loans for ${fmt(cost)}/yr`, run:() => enrollProgram(c, major, 'loan', aid)});
   }
-  presentCustom(`${c.name} costs ${fmt(inflR(c.tuition, 100))} a year${aid ? `, minus a ${Math.round(aid * 100)}% scholarship` : ''}. How will ${state.name} pay?`, opts);
+  presentCustom(`${c.name} costs ${fmt(inflR(c.tuition, 100))} a year${aid ? `, minus ${aan(Math.round(aid * 100))}% scholarship` : ''}. How will ${state.name} pay?`, opts);
 }
 function enrollProgram(c, major, method, aid, who){
   const e = ED();
@@ -16897,7 +16906,7 @@ function schoolAct(key){
   if(key === 'band'){
     e.bandYears = (e.bandYears || 0) + 1; bumpHobby('music', 5); Object.assign(delta, {happy:3, smarts:1});
     const f = friend(0.25, 'in the school band'), inst = e.instrument || (e.instrument = pick(['trumpet', 'clarinet', 'drums', 'flute', 'saxophone', 'trombone']));
-    if(e.bandYears >= 3 && hobbyLevel('music') >= 40 && Math.random() < 0.35){ delta.happy += 3; text = `${n} plays a ${inst} solo at the spring concert and the crowd stands up to cheer.`; }
+    if(e.bandYears >= 3 && hobbyLevel('music') >= 40 && Math.random() < 0.35){ delta.happy += 3; text = `${n} plays ${aan(inst)} solo at the spring concert and the crowd stands up to cheer.`; }
     else text = `${n} plays ${inst} in the school band${e.bandYears > 1 ? ' for another year' : ''}${f ? ' and becomes friends with ' + f.name : ''}.`;
   } else if(key === 'skip'){
     e.gpa = clamp(e.gpa - 3); e.skipped = (e.skipped || 0) + 1;
@@ -16983,7 +16992,7 @@ function schoolAct(key){
     const pals = [friend(0.7, 'in their ' + house), friend(0.35, 'in their ' + house)].filter(Boolean);
     let alum = '';
     if(Math.random() < 0.25 && state.relationships.length < 60){ const r = newRel('Contact', {age:clampAge(a + rint(10, 30)), closeness:rint(38, 50), origin:'through ' + house + ' alumni', proBoost:0.5}); if(r.pro) alum = ` An alum, ${r.name}, ${pro(r)}, takes an interest in them.`; }
-    text = `${n} joins a ${house}${pals.length ? ' and bonds with ' + pals.map(x => x.name).join(' and ') : ''}.` + alum;
+    text = `${n} joins ${aan(house)}${pals.length ? ' and bonds with ' + pals.map(x => x.name).join(' and ') : ''}.` + alum;
   } else if(key === 'tutor'){
     const pay = inflR(2500, 100); Object.assign(delta, {money:pay, smarts:1, happy:1}); text = `${n} tutors other students and earns ${fmt(pay)}.`;
   } else if(key === 'scholar'){
@@ -17119,6 +17128,14 @@ function workYear(a){
   const j = state.job;
   const boost = state.boost; state.boost = false;
   if(!j) return;
+  const dem = condOf('dementia');                       // a diagnosed dementia ends a working life sooner or later
+  if(dem && dem.known && j.track !== 'Military' && Math.random() < (dem.treated ? 0.25 : 0.45)){
+    pushEntry(a, `Dementia makes it too hard for ${state.name} to keep working as ${j.title}.`, {happy:-6});
+    if((TRACK_INFO[j.track] || {}).elect) leaveOffice(j.rank, false);
+    if(state.job){ convertCoworkersToFriends(); state.job = null; }
+    if(!state.retired && a >= 60) retire(true);
+    return;
+  }
   j.years++; state.workYears++;
   if(!(TRACK_INFO[j.track] || {}).elect) reviewYear(j, a);
   state.otRun = (state.lastDone || {}).wk_overtime ? (state.otRun || 0) + 1 : 0;
@@ -17834,7 +17851,7 @@ function teachWorkshop(key){
   state.done.workshop = true;
   const pay = inflR(rint(3, 8) * 100 * (lvl >= 90 ? 2 : 1), 10), f = Math.random() < 0.25 && state.relationships.length < 60 ? newRel('Friend', {closeness:rint(30, 45), origin:'at a workshop you taught'}) : null;
   bumpHobby(key, 1);
-  pushEntry(state.age, `${state.name} teaches a ${h.name.toLowerCase()} workshop to a room of beginners and earns ${fmt(pay)}${f ? '. One student, ' + f.name + ', becomes a friend' : ''}.`, {money:pay, happy:3});
+  pushEntry(state.age, `${state.name} teaches ${aan(h.name.toLowerCase())} workshop to a room of beginners and earns ${fmt(pay)}${f ? '. One student, ' + f.name + ', becomes a friend' : ''}.`, {money:pay, happy:3});
   render();
 }
 function hobbyTier(lvl){ return lvl >= 90 ? 'Master' : lvl >= 70 ? 'Expert' : lvl >= 35 ? 'Skilled' : lvl > 0 ? 'Beginner' : 'Untried'; }
@@ -17874,10 +17891,10 @@ function enterCompetition(key){
   const r = Math.random(), win = (hb.level - 30) / 110;
   if(r < win * 0.35){
     const prize = inflR(1000 + hb.level * 60, 50);
-    pushEntry(state.age, `${state.name} wins first place in a ${h.name.toLowerCase()} competition and takes home ${fmt(prize)}.`, {money:prize, happy:10, fans:8});
+    pushEntry(state.age, `${state.name} wins first place in ${aan(h.name.toLowerCase())} competition and takes home ${fmt(prize)}.`, {money:prize, happy:10, fans:8});
   } else if(r < win){
-    pushEntry(state.age, `${state.name} places in a ${h.name.toLowerCase()} competition.`, {money:inflR(200 + hb.level * 10, 10), happy:5});
-  } else pushEntry(state.age, `${state.name} enters a ${h.name.toLowerCase()} competition but doesn't place.`, {happy:-2});
+    pushEntry(state.age, `${state.name} places in ${aan(h.name.toLowerCase())} competition.`, {money:inflR(200 + hb.level * 10, 10), happy:5});
+  } else pushEntry(state.age, `${state.name} enters ${aan(h.name.toLowerCase())} competition but doesn't place.`, {happy:-2});
   hb.level = Math.min(100, hb.level + 2);
   render();
 }
@@ -17887,7 +17904,7 @@ function freelanceGig(key){
   if(!h || !h.career || state.done['free_'+key] || !hb || hb.level < 35) return;
   state.done['free_'+key] = true;
   const pay = inflR(200 + hb.level*15 + Math.random()*300, 10);
-  pushEntry(state.age, `${state.name} picks up freelance work as a ${h.career.toLowerCase()}.`, {money:pay, happy:3});
+  pushEntry(state.age, `${state.name} picks up freelance work as ${aan(h.career.toLowerCase())}.`, {money:pay, happy:3});
   render();
 }
 
@@ -17989,7 +18006,7 @@ function hireChance(trackName){
 function applyJob(trackName){
   if(trackName === 'Military') return enlistPrompt();
   const track = CAREERS[trackName];
-  if(recordBlocks(trackName) || state.crime.prison || !trackOpen(trackName) || atSea()) return;
+  if(recordBlocks(trackName) || state.crime.prison || !trackOpen(trackName) || atSea() || demKnown()) return;
   if(!track || (state.job && state.job.track === trackName) || state.done['app_'+trackName]) return;
   const rank0 = track[0];
   if(state.retired || state.age > 66) return;
@@ -18030,7 +18047,7 @@ function jobHunt(){
     convertCoworkersToFriends();
     j.salary += raise; j.years = 0; j.remote = false;
     if(Math.random() < 0.5) newRel('Coworker', {age:Math.max(18, state.age + rint(-8, 8)), closeness:35 + rint(0, 15), origin:'through work'});
-    pushEntry(state.age, `${state.name} lands a ${j.title} role at a new company, with a ${fmt(raise)} raise.`, {happy:6});
+    pushEntry(state.age, `${state.name} lands ${aan(j.title)} role at a new company, with a ${fmt(raise)} raise.`, {happy:6});
   } else pushEntry(state.age, `${state.name} interviews around but no better offer comes through.`, {happy:-2});
   render();
 }
@@ -18059,10 +18076,10 @@ function hobbiesHtml(){
     if(lvl >= 70 && !hobby.gamble) actions += `<button onclick="teachWorkshop('${hobby.key}')" ${state.done.workshop || a < 16 ? 'disabled' : ''}>${state.done.workshop ? 'Taught one this year ✓' : 'Teach a workshop'}</button>`;
     const unlockNote = hobby.career
       ? (lvl >= 70
-          ? ` · Mastery unlocks a founding bonus if you start a ${BUSINESS_TYPES.find(t=>t.key===linkedBizKey).name} in Business`
+          ? ` · Mastery unlocks a founding bonus if you start ${aan(BUSINESS_TYPES.find(t=>t.key===linkedBizKey).name)} in Business`
           : lvl >= 35
-            ? ` · Freelancing as a ${hobby.career} is open`
-            : ` · Reach level 35 to freelance as a ${hobby.career}`)
+            ? ` · Freelancing as ${aan(hobby.career)} is open`
+            : ` · Reach level 35 to freelance as ${aan(hobby.career)}`)
       : '';
     h += `<div class="invrow">
       <div class="itop"><span><b>${hobby.name}</b></span><span class="price">${tier}${lvl > 0 ? ' · '+lvl+'/100' : ''}</span></div>
@@ -18620,7 +18637,7 @@ function lookPlan(){
   if(has('nose')) add('nose', 'Nose job', noseCost(), ap => {
     ap.nose = d.nose;
     if(Math.random() < 0.1) return [`${n} gets a nose job, and it doesn't heal quite the way they hoped.`, {happy:-6, looks:-5, health:-3}];
-    return [`${n} gets a nose job and comes out with a ${NOSE_SHAPES[d.nose].toLowerCase()} nose they love.`, {happy:5, looks:4, health:-1}]; });
+    return [`${n} gets a nose job and comes out with ${aan(NOSE_SHAPES[d.nose].toLowerCase())} nose they love.`, {happy:5, looks:4, health:-1}]; });
   if(has('makeup') || has('lipColor') || has('shadowColor')){
     const mk = has('makeup') ? d.makeup : cur.makeup;
     add('makeup', has('makeup') ? MAKEUP[mk] + ' makeup' : 'Makeup colors', 0, ap => { ap.makeup = mk; if(has('lipColor')) ap.lipColor = d.lipColor; if(has('shadowColor')) ap.shadowColor = d.shadowColor;
@@ -18828,7 +18845,7 @@ function lawAct(key){
   } else if(key === 'jury'){
     k.juryAge = a;
     const pay = inflR(rint(4, 15) * 15, 5), verdict = pick(['a unanimous guilty verdict', 'an acquittal after days of arguing', 'a hung jury', 'a guilty verdict on the lesser charge']);
-    pushEntry(a, `${n} serves on a jury in a ${pick(['burglary', 'fraud', 'assault', 'car theft', 'embezzlement'])} trial. It ends in ${verdict}.`, {smarts:1, happy:1, money:pay});
+    pushEntry(a, `${n} serves on a jury in ${aan(pick(['burglary', 'fraud', 'assault', 'car theft', 'embezzlement']))} trial. It ends in ${verdict}.`, {smarts:1, happy:1, money:pay});
   } else if(key === 'watch'){
     const f = state.relationships.length < 60 && Math.random() < 0.3 ? newRel('Friend', {age:Math.max(18, a + rint(-15, 20)), closeness:rint(35, 45), origin:'on the neighborhood watch'}) : null;
     pushEntry(a, `${n} joins the neighborhood watch${f ? ' and gets to know ' + f.name : ''}.`, {happy:2});
@@ -19462,6 +19479,7 @@ function renderPanel(){
   } else if(state.panel === 'biz'){
     const b = state.business;
     if(a < 18){ h = ageLock('Starting a business is available', 18); }
+    else if(!b && bizBlock()) h += `<div class="status">${state.name} can't start a business ${bizBlock()}.</div>`;
     else if(!b){
       h += '<div class="status">Name your company, then pick what kind of business to start. Each needs upfront capital.</div>';
       h += '<div class="invrow"><input id="bizName" class="amt-input" maxlength="32" placeholder="Business name (optional)" aria-label="Business name"><div class="assetbuy"><button onclick="fillBizName()">Suggest a name</button></div></div>';
@@ -19511,8 +19529,8 @@ function renderPanel(){
         const already = j && j.track === trackName;
         const barred = recordBlocks(trackName), gap = rankGap(rank0, trackName), info = TRACK_INFO[trackName] || {};
         const tooOld = info.maxAge && a >= info.maxAge - 4;
-        const sea = atSea(), ineligible = barred || tooOld || state.retired || a > 66 || !!gap || sea;
-        const meta = sea ? 'not while at sea' : barred ? (state.crime.wanted && !OFF_BOOKS.includes(trackName) ? 'not while wanted by police' : 'needs a clean record') : tooOld ? upToAge(info.maxAge - 5) : state.retired ? 'not while retired' : a > 66 ? upToAge(66) : gap ? needsTxt(gap) : (startRankFor(trackName) ? 'as ' + CAREERS[trackName][startRankFor(trackName)].title + ' · ' : '') + fmt(startingSalary(trackName, startRankFor(trackName))) + '/yr';
+        const sea = atSea(), dk = demKnown(), ineligible = barred || tooOld || state.retired || a > 66 || !!gap || sea || dk;
+        const meta = sea ? 'not while at sea' : dk ? 'not with dementia' : barred ? (state.crime.wanted && !OFF_BOOKS.includes(trackName) ? 'not while wanted by police' : 'needs a clean record') : tooOld ? upToAge(info.maxAge - 5) : state.retired ? 'not while retired' : a > 66 ? upToAge(66) : gap ? needsTxt(gap) : (startRankFor(trackName) ? 'as ' + CAREERS[trackName][startRankFor(trackName)].title + ' · ' : '') + fmt(startingSalary(trackName, startRankFor(trackName))) + '/yr';
         const odds = already || ineligible || state.done['app_' + trackName] ? '' : ' · ' + oddsTxt(hireChance(trackName));
         h += opt(`${trackName} <span class="sub-meta">${rank0.title} → ${CAREERS[trackName][CAREERS[trackName].length - 1].title}${info.blurb ? ' · ' + info.blurb : ''}</span>`, meta + odds, `applyJob('${trackName}')`, already || state.done['app_'+trackName] || ineligible);
       }
@@ -19852,7 +19870,7 @@ function die(cause){
     : a < 80 ? ['after a long illness','peacefully, after a good life']
     : ['peacefully, in their sleep','surrounded by family','after a remarkably long and full life'];
   state.obit = {title: `${state.name}'s record closes at ${state.age}${state.generation > 1 ? ' (generation ' + state.generation + ')' : ''}`,
-    text: `They passed ${pick(causes)}${a >= 90 ? ', having lived to a remarkable age' : ''}.${placeLifeText()}${state.fame.peak >= 50 ? ' Fans around the world mourn a ' + fameTier(state.fame.peak).toLowerCase() + (state.fame.awards.length ? ' with ' + state.fame.awards.length + ' major award' + (state.fame.awards.length > 1 ? 's' : '') : '') + '.' : ''} Final net worth: ${fmt(netWorth())} (about ${fmt(netWorth() / state.econ.cumInflation)} in today's money). ${legacyText()} Health: ${state.stats.health}, Happiness: ${state.stats.happy}.`};
+    text: `They passed ${pick(causes)}${a >= 90 ? ', having lived to a remarkable age' : ''}.${placeLifeText()}${state.fame.peak >= 50 ? ' Fans around the world mourn ' + aan(fameTier(state.fame.peak).toLowerCase()) + (state.fame.awards.length ? ' with ' + state.fame.awards.length + ' major award' + (state.fame.awards.length > 1 ? 's' : '') : '') + '.' : ''} Final net worth: ${fmt(netWorth())} (about ${fmt(netWorth() / state.econ.cumInflation)} in today's money). ${legacyText()} Health: ${state.stats.health}, Happiness: ${state.stats.happy}.`};
   document.getElementById('choices').innerHTML = '';
   try{ achOnDeath(); } catch(e){}
   showGameOver();
@@ -19972,8 +19990,8 @@ const CHAINS = {
       if(state.job){ nextStep(th, 'meet', rint(1, 2), 'Went to work full-time as ' + state.job.title); return false; }
       if(a < 16) return 'wait';
       const j = threadJob('Retail', 0);
-      pushEntry(a, `With no degree to fall back on, ${state.name} takes a job as a ${j.title.toLowerCase()} for ${fmt(j.salary)} a year.`, {happy:-2});
-      nextStep(th, 'meet', rint(1, 2), `Took a low-paying job as a ${j.title.toLowerCase()}`);
+      pushEntry(a, `With no degree to fall back on, ${state.name} takes a job as ${aan(j.title.toLowerCase())} for ${fmt(j.salary)} a year.`, {happy:-2});
+      nextStep(th, 'meet', rint(1, 2), `Took a low-paying job as ${aan(j.title.toLowerCase())}`);
     },
     meet(th, a){
       if(!state.job) return endThread(th, 'Drifted from one thing to the next', 'mixed');
@@ -19989,7 +20007,7 @@ const CHAINS = {
       if(state.business) return endThread(th, `Passed on ${r.name}'s idea while running their own business`, 'mixed');
       const t = bizType(pick(CHAIN_BIZ)), half = Math.round(bizCost(t) / 2), short = Math.max(0, half - (state.money + state.savings));
       th.data.type = t.key; th.data.cost = bizCost(t);
-      presentCustom(`${r.name} wants to start a ${t.name.toLowerCase()} and asks ${state.name} to be a co-founder. Each of them needs to put in ${fmt(half)}.`, [
+      presentCustom(`${r.name} wants to start ${aan(t.name.toLowerCase())} and asks ${state.name} to be a co-founder. Each of them needs to put in ${fmt(half)}.`, [
         {label: `Go all in as co-founders${short ? ' (borrowing ' + fmt(short) + ')' : ''}`, run: () => {
           if(short){ if(state.bankrupt || state.creditScore < 480){ pushEntry(a, `${state.name} can't get a loan for their share, and ${r.name} goes ahead alone.`, {happy:-4}); return nextStep(th, 'road', rint(3, 5), 'Could not raise the money'); }
             takeLoan('Business', short, 7, Math.max(0.08, state.econ.rate + 0.05)); state.money += short; }
@@ -20725,7 +20743,7 @@ function enlist(key, officer, how){
   j.title = milTitle(rank);
   const bonus = how === 'draft' || officer ? 0 : inflR(rint(2, 8) * 1000, 500);
   pushEntry(a, how === 'draft' ? `${state.name} reports for duty in the ${b.name} and ships out to basic training.`
-    : officer ? `${state.name} is commissioned as a ${j.title} in the ${b.name}.` : `${state.name} enlists in the ${b.name}${bonus ? ' with a ' + fmt(bonus) + ' signing bonus' : ''} and heads off to basic training.`,
+    : officer ? `${state.name} is commissioned as ${aan(j.title)} in the ${b.name}.` : `${state.name} enlists in the ${b.name}${bonus ? ' with a ' + fmt(bonus) + ' signing bonus' : ''} and heads off to basic training.`,
     {money: bonus, health:6, smarts:1, happy:-3, family:-2});
   render();
 }
@@ -20737,7 +20755,7 @@ function enlistPrompt(){
   }}));
   if(!opts.length) return;
   opts.push({label:'Not now', run:() => {}});
-  presentCustom(`Which branch will ${state.name} join? Service is a ${4}-year commitment.`, opts);
+  presentCustom(`Which branch will ${state.name} join? Service is a four-year commitment.`, opts);
 }
 function milDischarge(kind, text){
   const m = MIL(); if(!m || m.status !== 'active') return;
@@ -20814,7 +20832,7 @@ function militaryYear(a, canAsk){
   if(Math.random() < (war ? 0.45 + b.combat * 0.2 : 0.18)){
     m.deployments++;
     const pay = Math.round(j.salary * (war ? 0.25 : 0.12));
-    pushEntry(a, war ? `${state.name} is deployed to the war zone with the ${b.name}.` : `${state.name} is deployed overseas on a ${pick(['peacekeeping', 'training', 'humanitarian'])} mission.`, {money: pay, happy:-4, family:-4, partner:-3});
+    pushEntry(a, war ? `${state.name} is deployed to the war zone with the ${b.name}.` : `${state.name} is deployed overseas on ${aan(pick(['peacekeeping', 'training', 'humanitarian']))} mission.`, {money: pay, happy:-4, family:-4, partner:-3});
     if(war && canAsk && Math.random() < 0.6 * b.combat) return combatPrompt(a);
   }
   // a term ends: stay in or go home
@@ -20887,6 +20905,8 @@ function officeReach(){
 function runGap(i){
   if(state.age < 18) return fromAge(18);
   if(state.crime.prison) return 'freedom';
+  if(demKnown()) return 'good health (dementia rules out a campaign)';
+  if(atSea()) return 'to be home from sea';
   if(POL().campaign) return 'a campaign already under way';
   if(state.done.ran || POL().leftAt === state.age) return 'next year (one race a year)';
   if(POL().disgracedAt != null && state.age - POL().disgracedAt < 4){ const y = 4 - (state.age - POL().disgracedAt); return `${y} more year${y > 1 ? 's' : ''} for the scandal to fade`; }
@@ -21179,7 +21199,7 @@ const CROSSROADS = [
   {key:'move', min:22, max:55, cond:() => !notCareer(state.job), run(a){
     const j = state.job, raise = Math.round(Math.max(inflR(40000, 1000), j.salary * 0.35) * newsFor('move').mult / 1000) * 1000, dest = farCity().key, city = placeFull(dest);
     const friends = state.relationships.filter(r => ['Friend', 'Coworker', 'Contact'].includes(r.type)).length;
-    return presentCrossroads('The job across the country', `${state.name} is offered a ${j.title} job in ${city}, across the country, for ${fmt(j.salary + raise)} a year.`, [
+    return presentCrossroads('The job across the country', `${state.name} is offered ${aan(j.title)} job in ${city}, across the country, for ${fmt(j.salary + raise)} a year.`, [
       {label:'Accept and move', pros:[`+${fmt(raise)} a year`, 'a fresh start in a new city'], cons:[friends ? 'some friendships will fade' : 'leaving everyone behind', 'far from family'], run:() => {
         j.salary += raise; j.years = 0; j.remote = false;
         const lost = drift(['Friend', 'Coworker', 'Contact'], 60); bondDelta(['Mother', 'Father', 'Sibling'], -12);
@@ -21216,7 +21236,7 @@ const CROSSROADS = [
   }},
   {key:'allin', min:24, max:50, cond:() => !notCareer(state.job) && state.job.rank >= 1 && !state.business && !state.bankrupt, run(a){
     const j = state.job, seed = inflR(40000, 1000), t = bizType(pick(['tech', 'appstudio', 'agency', 'clothing']));
-    return presentCrossroads('Go all in?', `${state.name} has an idea for a ${t.name.toLowerCase()} they can't stop thinking about. Doing it means quitting as ${j.title} and putting ${fmt(seed)} on the line.`, [
+    return presentCrossroads('Go all in?', `${state.name} has an idea for ${aan(t.name.toLowerCase())} they can't stop thinking about. Doing it means quitting as ${j.title} and putting ${fmt(seed)} on the line.`, [
       {label:'Quit and go all in', pros:['own something that is truly theirs', 'a shot at real wealth'], cons:[`lose a ${fmt(j.salary)} salary`, `${fmt(seed)} at risk`, 'most startups fail'], run:() => {
         if(!canPay(seed)){ takeLoan('Business', seed, 7, Math.max(0.08, state.econ.rate + 0.05)); state.money += seed; }
         pay(seed); convertCoworkersToFriends(); state.job = null;
@@ -21342,7 +21362,7 @@ const CROSSROADS = [
   }},
   {key:'office', min:35, max:65, w:0.35, cond:() => !inOffice() && !POL().campaign && felonyCount() === 0 && !milActive() && !rankGap(CAREERS.Politics[3], 'Politics'), run(a){
     const P = POL(), party = P.party && P.party !== 'independent' ? P.party : pick(['progressive', 'conservative']), chance = Math.min(0.85, winChance(3, 'blitz') + 0.12);
-    return presentCrossroads('The party comes calling', `Leaders of the ${PARTY_NAMES[party]} Party ask ${state.name} to run for State Senate, with the party's money behind them. They give ${state.name} about a ${Math.round(chance * 100)}% chance.`, [
+    return presentCrossroads('The party comes calling', `Leaders of the ${PARTY_NAMES[party]} Party ask ${state.name} to run for State Senate, with the party's money behind them. They give ${state.name} about ${aan(Math.round(chance * 100))}% chance.`, [
       {label:'Run for State Senate', pros:['a seat of real power', 'a path to Governor or President'], cons:[state.job ? 'leave your job' : 'give up your privacy', 'public scrutiny forever', 'you could lose'], run:() => {
         P.party = party; state.done.ran = true;
         if(state.job && state.job.track !== 'Politics'){ convertCoworkersToFriends(); state.job = null; }
@@ -21456,7 +21476,7 @@ const CROSSROADS = [
   }},
   {key:'newindustry', news:true, min:22, max:50, cond:() => !notCareer(state.job) && newTrack() !== null, run(a){
     const t = newTrack(), rank = Math.max(bestRankFor(t, startRankFor(t)), 0), j = state.job, sal = startingSalary(t, rank);
-    return presentCrossroads('Jump to a new industry?', `${t} is booming, a whole new industry hiring as fast as it can. ${state.name} could leave ${j.title} to become a ${CAREERS[t][rank].title} at ${fmt(sal)}.`, [
+    return presentCrossroads('Jump to a new industry?', `${t} is booming, a whole new industry hiring as fast as it can. ${state.name} could leave ${j.title} to become ${aan(CAREERS[t][rank].title)} at ${fmt(sal)}.`, [
       {label:`Join ${t.toLowerCase()}`, pros:['ground floor of something huge', 'fast promotions if it takes off'], cons:['new industries can bust', 'start over in a new field'], run:() => {
         const old = j.title; threadJob(t, rank);
         pushEntry(a, `${state.name} leaves ${old} to join the ${t.toLowerCase()} boom as ${state.job.title}.`, {happy:6});
@@ -21595,7 +21615,7 @@ CHAINS.xr = {
   },
   sellhigh(th, a){
     const ch = state.housing.idx / th.data.idx - 1;
-    if(ch < -0.05){ pushEntry(a, `Home prices have fallen ${Math.round(-ch * 100)}% since ${state.name} sold. Perfect timing.`, {happy:6}); return endThread(th, `Sold at the top, before a ${Math.round(-ch * 100)}% drop`, 'good'); }
+    if(ch < -0.05){ pushEntry(a, `Home prices have fallen ${Math.round(-ch * 100)}% since ${state.name} sold. Perfect timing.`, {happy:6}); return endThread(th, `Sold at the top, before ${aan(Math.round(-ch * 100))}% drop`, 'good'); }
     if(ch > 0.05){ pushEntry(a, `Home prices kept climbing, up ${Math.round(ch * 100)}% since ${state.name} sold.`, {happy:-5}); return endThread(th, `Prices rose another ${Math.round(ch * 100)}% after they sold`, 'mixed'); }
     endThread(th, 'Prices barely moved after they sold', 'mixed');
   },
@@ -22721,17 +22741,17 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-05-loose-ends', title:'Loose ends update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-06-clear-minds', title:'Clear minds update', date:'December 2026', groups:[
   ['Improvements',[
-    ['🗳️', 'You can run for office once a year. Losing a race or leaving office means waiting until next year to run again.'],
-    ['📰', 'If a scandal forces you to resign, voters need about four years to forget it before you can run again.'],
-    ['⛵', 'While you sail around the world you can\'t apply for jobs. That waits until you are home.'],
-    ['✈️', 'Moving abroad with your partner now moves you out of your parents\' home as well.'],
+    ['🧠', 'A dementia diagnosis now affects working life. Each year it may force you to stop working, and treatment slows that down. If you are 60 or older you retire.'],
+    ['🚫', 'With dementia you can no longer apply for jobs, run for office or start a business.'],
+    ['🪖', 'You can\'t start a business while on active military duty or sailing around the world.'],
+    ['⛵', 'Running for office also waits until you are home from sea.'],
   ]],
   ['Fixes',[
-    ['💼', 'You are no longer laid off in the same year a big career decision about that job is waiting for you.'],
-    ['🤫', 'If you keep quiet about your boss\'s cooked books, the log now says what you kept quiet about. The loyalty raise only comes if you still work there.'],
-    ['🏛️', 'An independent candidate now runs for President "as an Independent" instead of "as a Independent".'],
+    ['✍️', 'The log now uses "an" where it should: "an Ensign", "an art studio", "an icon", "an 80% chance", and many more.'],
+    ['🩺', 'Plural conditions read right when they end: "migraines clear up".'],
+    ['🏠', 'Moving for a partner\'s job reads "keeps working remotely as a paralegal".'],
   ]],
 ]};
 function whatsNewHtml(){
