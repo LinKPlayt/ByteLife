@@ -3236,7 +3236,8 @@ function fill(t){
   let mine = 'the family pet', dog = 'the dog';
   if(/\{mypet\}/.test(t) && state.pets && state.pets.length){ const pt = pick(state.pets); mine = pt.name; state.evPet = pt.id; }
   if(/\{mydog\}/.test(t)){ const dogs = (state.pets || []).filter(p => p.species === 'dog'); if(dogs.length){ const pt = pick(dogs); dog = pt.name; state.evPet = pt.id; } }
-  return t.replace(/\{mypet\}/g, mine).replace(/\{mydog\}/g, dog).replace(/\{n\}/g, state.name).replace(/\{f\}/g, f).replace(/\{h\}/g, h).replace(/\{c\}/g, c).replace(/\{pet\}/g, p).replace(/\{food\}/g, d).replace(/\{rel\}/g, state.evTarget ? state.evTarget.name : 'a friend');
+  const mate = /\{sp\}/.test(t) ? (state.relationships.find(r => r.type === 'Spouse') || state.relationships.find(r => r.type === 'Partner')) : null;
+  return t.replace(/\{sp\}/g, mate ? mate.name : 'their partner').replace(/\{mypet\}/g, mine).replace(/\{mydog\}/g, dog).replace(/\{n\}/g, state.name).replace(/\{f\}/g, f).replace(/\{h\}/g, h).replace(/\{c\}/g, c).replace(/\{pet\}/g, p).replace(/\{food\}/g, d).replace(/\{rel\}/g, state.evTarget ? state.evTarget.name : 'a friend');
 }
 function loseEvPet(){ if(state.evPet) state.pets = (state.pets || []).filter(p => p.id !== state.evPet); state.evPet = null; }
 const inTrack = (t, minRank) => !!(state.job && state.job.track === t && state.job.rank >= (minRank || 0));
@@ -3584,12 +3585,12 @@ const BANK = [
   E(13,110,"a well-known creator follows {n}",[["and the followers start rolling in",{fans:6,happy:5}]],"social",0.6),
   E(13,110,"a platform glitch hides {n}'s posts for a week",[["and engagement dips",{fans:-3,happy:-2}]],"social"),
   // ===== partner & spouse =====
-  E(18,110,"{n}'s partner plans a surprise date night",[["and it is exactly what {n} needed",{partner:8,happy:6}]],"partner"),
-  E(18,110,"{n} and their partner argue about chores",[["and sort it out with a compromise",{partner:2,happy:-1}],["and sulk in separate rooms",{partner:-5,happy:-4}]],"partner"),
-  E(18,110,"{n} and their partner plan a weekend away",[["and it is blissfully relaxing",{partner:6,happy:7,money:-600}]],"partner"),
+  E(18,110,"{sp} plans a surprise date night",[["and it is exactly what {n} needed",{partner:8,happy:6}]],"partner"),
+  E(18,110,"{n} and {sp} argue about chores",[["and sort it out with a compromise",{partner:2,happy:-1}],["and sulk in separate rooms",{partner:-5,happy:-4}]],"partner"),
+  E(18,110,"{n} and {sp} plan a weekend away",[["and it is blissfully relaxing",{partner:6,happy:7,money:-600}]],"partner"),
   E(18,110,"{n} forgets an important date",[["and makes up for it with flowers",{partner:-2,money:-60}],["and hears about it for a week",{partner:-8,happy:-3}]],"partner"),
-  E(25,110,"{n} and their spouse share a quiet morning together",[["and it is the best part of the week",{partner:5,happy:5}]],"spouse"),
-  E(25,110,"{n} and their spouse disagree about a big purchase",[["and settle on a sensible middle ground",{partner:2,smarts:1}],["and it becomes a bigger fight than it should",{partner:-6,happy:-4}]],"spouse"),
+  E(25,110,"{n} and {sp} share a quiet morning together",[["and it is the best part of the week",{partner:5,happy:5}]],"spouse"),
+  E(25,110,"{n} and {sp} disagree about a big purchase",[["and settle on a sensible middle ground",{partner:2,smarts:1}],["and it becomes a bigger fight than it should",{partner:-6,happy:-4}]],"spouse"),
   E(18,70,"a friend sets {n} up on a blind date",[["and it goes better than expected",{happy:6}],["and it is a total disaster",{happy:-3}]],"single"),
   // ===== kids, parents, siblings, friends =====
   E(25,110,"{n}'s family has a movie night",[["and everyone argues about the film",{family:5,happy:5}]],"kids"),
@@ -3628,7 +3629,7 @@ const BANK = [
   E(60,110,"{n} takes a long, slow vacation on the pension",[["and returns relaxed",{happy:8,health:2,money:-1800}]],"retired&afford"),
   E(60,110,"{n} budgets carefully on a fixed income",[["and keeps everything comfortably in order",{smarts:2,happy:2}]],"retired"),
   E(60,110,"{n} budgets carefully on a fixed income",[["and has to skip a few small luxuries",{happy:-3}]],"retired&tight"),
-  E(55,110,"{n} and their spouse celebrate a golden anniversary",[["and renew their vows in the garden",{partner:9,happy:11,family:4}]],"golden",0.5),
+  E(55,110,"{n} and {sp} celebrate a golden anniversary",[["and renew their vows in the garden",{partner:9,happy:11,family:4}]],"golden",0.5),
   // more everyday moments
   E(4,8,'{n} loses a first tooth',[['and finds a coin under the pillow',{happy:3}],['and swallows it by accident',{happy:-1}]]),
   E(6,11,'{n} enters the school science fair',[['and wins a blue ribbon',{smarts:4,happy:4}],['and the volcano never erupts',{smarts:1,happy:-2}]]),
@@ -3772,7 +3773,7 @@ const BANK = [
   // ---- home, family and relationships ----
   E(18,30,'{n} goes on a terrible first date',[['and turns it into a great story',{happy:2}]],'single'),
   E(20,40,'{n} gets set up by a friend',[['and it actually goes well',{happy:5}],['and it is painfully awkward',{happy:-2}]],'single&friends'),
-  E(22,60,'{n} and their partner start a new tradition',[['of Sunday pancakes',{partner:5,happy:4}]],'partner'),
+  E(22,60,'{n} and {sp} start a new tradition',[['of Sunday pancakes',{partner:5,happy:4}]],'partner'),
   E(25,60,'{n} forgets their anniversary',[['and makes up for it with a grand gesture',{partner:2,money:-300}],['and sleeps on the couch',{partner:-6,happy:-3}]],'spouse'),
   E(25,60,'{n} renews their wedding vows',[['in front of everyone they love',{partner:10,happy:8,money:-2000}]],'spouse',0.6),
   E(30,60,'{n} attends a school play',[['where their kid plays a tree with total commitment',{happy:6,family:4}]],'youngKid'),
@@ -3877,7 +3878,7 @@ const BANK = [
   // ---- mind and body ----
   E(16,60,'{n} goes on a social media detox',[['and sleeps better than they have in years',{happy:5,health:2}]],'social'),
   E(18,80,'{n} learns a new language',[['well enough to order dinner abroad',{smarts:4,happy:4}]]),
-  E(20,80,'{n} has a vivid dream',[['that they still think about years later',{happy:2,smarts:1}]]),
+  E(20,80,'{n} has a vivid dream',[['and still thinks about it years later',{happy:2,smarts:1}]]),
   E(20,80,'{n} gets a terrible sunburn',[['and swears to wear sunscreen forever',{health:-2,looks:-1}]]),
   E(25,80,'{n} starts therapy',[['and it helps more than they expected',{happy:6}]],'lonely'),
   E(30,90,'{n} has trouble sleeping for months',[['until a doctor finds the cause',{health:-3,happy:-4}]]),
@@ -10930,7 +10931,7 @@ const REL_WORDS = {Child:['daughter','son'], Sibling:['sister','brother'], Spous
 function relLabel(r){ const w = REL_WORDS[r.type]; return w && r.gender === 'female' ? w[0] : w && r.gender === 'male' ? w[1] : r.type.toLowerCase(); }
 // a name that fits the person's gender, and that nobody else in the family already has
 function freeName(gender){
-  const taken = [state.name].concat(state.relationships.map(x => x.name), state.relationships.filter(x => x.spouse).map(x => x.spouse.name));
+  const taken = [state.name].concat(state.relationships.map(x => x.name), state.relationships.filter(x => x.spouse).map(x => x.spouse.name), (state.departed || []).filter(d => !d.pet).map(d => d.name));
   const pool = gender === 'female' || gender === 'male' ? (Math.random() < 0.15 ? NAMES.unisex : NAMES[gender]) : (Math.random() < 0.6 ? NAMES.unisex : FRIENDS);
   const free = pool.filter(f => !taken.includes(f));
   return pick(free.length ? free : pool);
@@ -12000,7 +12001,7 @@ function fameAct(key){
     const adv = inflR(Math.round(20000 * Math.pow(f.level / 10, 1.4)), 1000);
     pushEntry(state.age, `${n}'s memoir becomes a bestseller, earning ${fmt(adv)}.`, {money:adv, fame:4, image:5, happy:8});
   } else if(key === 'commercial'){
-    if(Math.random() < Math.min(0.75, 0.12 + state.stats.looks / 200 + f.level / 200)){ const pay = inflR(rint(2, 8) * 1000, 100); pushEntry(state.age, `${n} lands a TV commercial for ${pick(['a cereal brand', 'a car dealership', 'a phone company', 'a toothpaste', 'a fast-food chain', 'an insurance company'])} and earns ${fmt(pay)}.`, {money:pay, fame:2, happy:4}); }
+    if(Math.random() < Math.min(0.75, 0.12 + state.stats.looks / 200 + f.level / 200)){ const pay = inflR(rint(2, 8) * 1000, 100); pushEntry(state.age, `${n} lands a TV commercial for ${pick(['a cereal brand', 'a car dealership', 'a phone company', 'a toothpaste brand', 'a fast-food chain', 'an insurance company'])} and earns ${fmt(pay)}.`, {money:pay, fame:2, happy:4}); }
     else pushEntry(state.age, `${n} auditions for a TV commercial but never gets a callback.`, {happy:-2});
   } else if(key === 'openmic'){
     const best = ['music', 'acting', 'writing'].sort((p, q) => hobbyLevel(q) - hobbyLevel(p))[0], what = {music:'plays a few songs', acting:'tries out a comedy set', writing:'reads some poetry'}[best];
@@ -17200,7 +17201,7 @@ function workYear(a){
 
   if(j.years % 5 === 0 && !info.elect){                      // every five years with the same employer
     const bump = Math.round(j.salary * 0.03 / 100) * 100; j.salary += bump;
-    pushEntry(a, `${state.name} marks ${j.years} years on the job and gets a loyalty raise of ${fmt(bump)}${j.years >= 20 && j.years % 10 === 0 ? ', plus a plaque for the wall' : ''}.`, {happy:3});
+    pushEntry(a, j.track === 'Military' ? `${state.name} marks ${j.years} years in uniform, and the pay scale adds ${fmt(bump)} for time in service.` : `${state.name} marks ${j.years} years on the job and gets a loyalty raise of ${fmt(bump)}${j.years >= 20 && j.years % 10 === 0 ? ', plus a plaque for the wall' : ''}.`, {happy:3});
   }
   if(!info.elect && j.track !== 'Military' && state.xrAge !== a && Math.random() < layoffChance(j)){
     convertCoworkersToFriends();
@@ -17221,7 +17222,7 @@ function workYear(a){
       return;
     }
   }
-  if(Math.random() < (state.econ.recession ? 0.05 : 0.18)){
+  if(!info.elect && j.track !== 'Military' && Math.random() < (state.econ.recession ? 0.05 : 0.18)){   // no year-end bonus in public office or uniform
     const bonus = Math.round(j.salary * (0.03 + Math.random()*0.07));
     pushEntry(a, `${state.name} receives a year-end bonus of ${fmt(bonus)}.`, {money:bonus, happy:3});
   }
@@ -18014,8 +18015,10 @@ function promoChance(j, rank, boost){
   return (mentorOf() ? 1.25 : 1) * (state.job && state.job.review === 'great' ? 1.15 : 1) * (rank.promo + state.stats.smarts/800 + (boost ? 0.2 : 0) + eduPromoBonus(j.track) + (hasMyTrait('Ambitious') ? 0.04 : 0) + (CAREER_FAME[j.track] && (TRACK_INFO[j.track] || {}).star ? state.fame.level / 600 : 0)) * (state.econ.recession ? 0.5 : 1);
 }
 // The chance (0-92%) that an application to this track's entry job succeeds; shown on the Career tab too.
+// losing a whistleblower lawsuit gets a person quietly blacklisted in their field for a few years
+const blacklisted = t => !!(state.blacklist && state.blacklist.track === t && state.age < state.blacklist.until);
 function hireChance(trackName){
-  return Math.max(0, Math.min(92, 40 + state.stats.smarts*0.3 + state.stats.looks*0.1 + (relevantDegree(trackName) ? 8 : 0) + Math.min(2, ED().internships || 0) * 4 + (state.world.fx.hiring ? 10 : 0) - (state.world.fx.layoffs ? 8 : 0) + wfx().hiring + trackFx(trackName).hire + placeHire(trackName) + networkPull(trackName) + Math.min(6, fluentLangs().length * 3) + (state.interviewPrep === state.age ? 12 : 0) + (isVeteran() && ['Law Enforcement','Firefighting','Aviation','Politics'].includes(trackName) ? 12 : 0)) * (felonyCount() ? 0.55 : priorCount() ? 0.85 : 1));
+  return Math.max(0, Math.min(92, 40 + state.stats.smarts*0.3 + state.stats.looks*0.1 + (relevantDegree(trackName) ? 8 : 0) + Math.min(2, ED().internships || 0) * 4 + (state.world.fx.hiring ? 10 : 0) - (state.world.fx.layoffs ? 8 : 0) + wfx().hiring + trackFx(trackName).hire + placeHire(trackName) + networkPull(trackName) + Math.min(6, fluentLangs().length * 3) + (state.interviewPrep === state.age ? 12 : 0) + (isVeteran() && ['Law Enforcement','Firefighting','Aviation','Politics'].includes(trackName) ? 12 : 0)) * (felonyCount() ? 0.55 : priorCount() ? 0.85 : 1) * (blacklisted(trackName) ? 0.4 : 1));
 }
 function applyJob(trackName){
   if(trackName === 'Military') return enlistPrompt();
@@ -19545,7 +19548,7 @@ function renderPanel(){
         const tooOld = info.maxAge && a >= info.maxAge - 4;
         const sea = atSea(), dk = demKnown(), ineligible = barred || tooOld || state.retired || a > 66 || !!gap || sea || dk;
         const meta = sea ? 'not while at sea' : dk ? 'not with dementia' : barred ? (state.crime.wanted && !OFF_BOOKS.includes(trackName) ? 'not while wanted by police' : 'needs a clean record') : tooOld ? upToAge(info.maxAge - 5) : state.retired ? 'not while retired' : a > 66 ? upToAge(66) : gap ? needsTxt(gap) : (startRankFor(trackName) ? 'as ' + CAREERS[trackName][startRankFor(trackName)].title + ' · ' : '') + fmt(startingSalary(trackName, startRankFor(trackName))) + '/yr';
-        const odds = already || ineligible || state.done['app_' + trackName] ? '' : ' · ' + oddsTxt(hireChance(trackName));
+        const odds = already || ineligible || state.done['app_' + trackName] ? '' : ' · ' + oddsTxt(hireChance(trackName)) + (blacklisted(trackName) ? ' · blacklisted' : '');
         h += opt(`${trackName} <span class="sub-meta">${rank0.title} → ${CAREERS[trackName][CAREERS[trackName].length - 1].title}${info.blurb ? ' · ' + info.blurb : ''}</span>`, meta + odds, `applyJob('${trackName}')`, already || state.done['app_'+trackName] || ineligible);
       }
     }
@@ -20376,7 +20379,7 @@ const CHAINS = {
       if(canPay(fee)) opts.unshift({label: `Sue for wrongful termination (${fmt(fee)})`, run: () => {
         pay(fee);
         if(Math.random() < 0.55){ const s = inflR(rint(150, 600) * 1000, 1000); pushEntry(a, `${state.name} wins a ${fmt(s)} settlement.`, {money: s, happy:15}); endThread(th, `Won a ${fmt(s)} settlement`, 'good'); }
-        else { pushEntry(a, `${state.name} loses the lawsuit, and word gets around the industry.`, {happy:-8}); endThread(th, 'Lost the lawsuit and was blacklisted', 'bad'); }
+        else { state.blacklist = {track: th.data.track, until: a + 6}; pushEntry(a, `${state.name} loses the lawsuit, and word gets around the industry. Jobs in ${(th.data.track || 'the field').toLowerCase()} will be hard to land for years.`, {happy:-8}); endThread(th, 'Lost the lawsuit and was blacklisted', 'bad'); }
       }});
       pushEntry(a, `${state.name} is fired from their job as ${lost} after reporting the fraud.`, {happy:-10});
       presentCustom(`The company fired ${state.name} for blowing the whistle.`, opts);
@@ -20874,7 +20877,8 @@ function militaryYear(a, canAsk){
     if(!canAsk) return false;
     const bonus = inflR(rint(10, 30) * 1000, 1000);
     const noDeg = EDU_RANK[ED().level] < EDU_RANK.Bachelor, left = Math.min(cap - m.years, 62 - a);
-    const opts = [{label:`Reenlist for 4 more years (${fmt(bonus)} bonus)`, run:() => { m.termEnd = a + 4; state.money += bonus; pushEntry(a, `${state.name} reenlists for another four years.`, {happy:2}); }}];
+    const off = j.rank >= 3;   // officers serve on; only the enlisted reenlist
+    const opts = [{label:`${off ? 'Serve' : 'Reenlist for'} 4 more years (${fmt(bonus)} ${off ? 'retention ' : ''}bonus)`, run:() => { m.termEnd = a + 4; state.money += bonus; pushEntry(a, off ? `${state.name} signs on for another four years as ${aan(j.title)}.` : `${state.name} reenlists for another four years.`, {happy:2}); }}];
     if(noDeg && left >= 4 && state.stats.smarts >= 45) opts.push({label:'Reenlist and take college classes on base (tuition paid, half the bonus)', run:() => { m.termEnd = a + 4; m.ta = true; state.money += Math.round(bonus / 2); pushEntry(a, `${state.name} reenlists for another four years and signs up for college classes on base.`, {happy:3}); }});
     opts.push({label:'Leave as a veteran', run:() => milDischarge('honorable', `${state.name} completes their service and leaves the ${b.name} with an honorable discharge.`)});
     const stuck = noDeg && j.rank >= 2 ? ` Without a degree, ${j.title} is as high as ${state.name} can rise.` : '';
@@ -22779,17 +22783,16 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-08-full-service', title:'The full service update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-09-word-gets-around', title:'The word gets around update', date:'December 2026', groups:[
   ['Improvements',[
-    ['🎖️', 'Military careers now end at 30 years of service (40 for colonels and generals) or age 62, with a send-off and a pension.'],
-    ['💰', 'The military pension now grows with service: 2.5% of your pay for each year served. That is half pay at 20 years and three quarters at 30.'],
-    ['📚', 'Enlisted soldiers without a degree can reenlist and take college classes on base. A degree by the end of the term opens the officer ranks.'],
-    ['🚀', 'A space flight has its own kind of trouble: weather can scrub a launch. No more lost luggage at the edge of space.'],
+    ['📉', 'Losing a whistleblower lawsuit now has teeth: you are blacklisted in your field for six years, and hiring odds there drop sharply. The job list shows it.'],
+    ['💞', 'Everyday moments with your partner now use their name instead of "their partner" or "their spouse".'],
+    ['🕊️', 'New friends, babies and grandchildren no longer get the name of someone who has died.'],
   ]],
   ['Fixes',[
-    ['⚖️', 'Turning yourself in to a blackmailer\'s threat now counts as a confession, so it ends in a guilty plea instead of a trial.'],
-    ['🪖', 'Relatives no longer enlist in the military in middle age, and when they do enlist, the story says so.'],
-    ['✏️', 'Text fixes: "skipping bail on an armed robbery charge", and getting caught on the run no longer repeats the arrest.'],
+    ['🎖️', 'Officers now serve on with a retention bonus instead of "reenlisting". Time in uniform brings a pay-scale raise, not a loyalty raise and a plaque.'],
+    ['🏛️', 'Elected officials and service members no longer get corporate year-end bonuses.'],
+    ['✏️', 'Text fixes: "a toothpaste brand", and a vivid dream that "still thinks about it years later" reads right.'],
   ]],
 ]};
 function whatsNewHtml(){
