@@ -5429,6 +5429,8 @@ function moveTo(key, step){
   relocate(key, Object.assign({cost}, step));
   render();
 }
+// out of the family home for good, without the moving-out story (base, abroad, a new city)
+function leaveParentsHome(){ state.movedOut = true; state.homeChoice = 'out'; state.relationships.forEach(r => { if(['Mother', 'Father', 'Sibling'].includes(r.type)) r.livingTogether = false; }); }
 // everything that follows a move; also used by life events that move you
 function relocate(key, o){
   o = o || {};
@@ -5463,7 +5465,7 @@ function relocate(key, o){
   const lost = o.noDrift ? [] : drift(['Friend', 'Coworker', 'Contact'], 55);
   if(key === state.homeTown) bondDelta(['Mother', 'Father', 'Sibling'], 10);
   else if(from === state.homeTown) bondDelta(['Mother', 'Father', 'Sibling'], -8);
-  if(!state.movedOut){ state.movedOut = true; state.homeChoice = 'out'; state.relationships.forEach(r => { if(['Mother', 'Father', 'Sibling'].includes(r.type)) r.livingTogether = false; }); }
+  if(!state.movedOut){ leaveParentsHome(); }
   settlePlace(key, a);
   state.lastMoveAge = a; state.moveOpen = false;
   makeListings();                                           // the local property market
@@ -17169,7 +17171,7 @@ function workYear(a){
     const bump = Math.round(j.salary * 0.03 / 100) * 100; j.salary += bump;
     pushEntry(a, `${state.name} marks ${j.years} years on the job and gets a loyalty raise of ${fmt(bump)}${j.years >= 20 && j.years % 10 === 0 ? ', plus a plaque for the wall' : ''}.`, {happy:3});
   }
-  if(!info.elect && j.track !== 'Military' && Math.random() < layoffChance(j)){
+  if(!info.elect && j.track !== 'Military' && state.xrAge !== a && Math.random() < layoffChance(j)){
     convertCoworkersToFriends();
     state.job = null;
     pushEntry(a, `${state.name} is laid off from their job as ${rank.title}.`, {happy:-6});
@@ -17987,7 +17989,7 @@ function hireChance(trackName){
 function applyJob(trackName){
   if(trackName === 'Military') return enlistPrompt();
   const track = CAREERS[trackName];
-  if(recordBlocks(trackName) || state.crime.prison || !trackOpen(trackName)) return;
+  if(recordBlocks(trackName) || state.crime.prison || !trackOpen(trackName) || atSea()) return;
   if(!track || (state.job && state.job.track === trackName) || state.done['app_'+trackName]) return;
   const rank0 = track[0];
   if(state.retired || state.age > 66) return;
@@ -19495,6 +19497,7 @@ function renderPanel(){
         h += `<div class="status"><b>Retired</b><br>Pension ${fmt(state.pension)}/yr, adjusted for the cost of living each year.</div>`;
       } else {
         h += a < 18 && ED().school ? `<div class="status">${state.name} is a student without a job. Odd jobs are open from 12 and most first jobs from 16; a part-time job means earning money, with a little less time for school.</div>`
+          : atSea() ? `<div class="status">${state.name} is sailing around the world. Job hunting can wait until they are home.</div>`
           : '<div class="status">Currently unemployed. Browse career tracks below: you start at the entry rank of the one you apply to, and each shows your chance of being hired.</div>';
         if(a >= 60) h += iopt('🌅', 'Retire', 'pension about ' + fmt(Math.round(pensionFor() * (a < 65 ? 1 - 0.06 * (65 - a) : 1) / 100) * 100) + '/yr', 'retire()', false);
       }
@@ -19508,8 +19511,8 @@ function renderPanel(){
         const already = j && j.track === trackName;
         const barred = recordBlocks(trackName), gap = rankGap(rank0, trackName), info = TRACK_INFO[trackName] || {};
         const tooOld = info.maxAge && a >= info.maxAge - 4;
-        const ineligible = barred || tooOld || state.retired || a > 66 || !!gap;
-        const meta = barred ? (state.crime.wanted && !OFF_BOOKS.includes(trackName) ? 'not while wanted by police' : 'needs a clean record') : tooOld ? upToAge(info.maxAge - 5) : state.retired ? 'not while retired' : a > 66 ? upToAge(66) : gap ? needsTxt(gap) : (startRankFor(trackName) ? 'as ' + CAREERS[trackName][startRankFor(trackName)].title + ' · ' : '') + fmt(startingSalary(trackName, startRankFor(trackName))) + '/yr';
+        const sea = atSea(), ineligible = barred || tooOld || state.retired || a > 66 || !!gap || sea;
+        const meta = sea ? 'not while at sea' : barred ? (state.crime.wanted && !OFF_BOOKS.includes(trackName) ? 'not while wanted by police' : 'needs a clean record') : tooOld ? upToAge(info.maxAge - 5) : state.retired ? 'not while retired' : a > 66 ? upToAge(66) : gap ? needsTxt(gap) : (startRankFor(trackName) ? 'as ' + CAREERS[trackName][startRankFor(trackName)].title + ' · ' : '') + fmt(startingSalary(trackName, startRankFor(trackName))) + '/yr';
         const odds = already || ineligible || state.done['app_' + trackName] ? '' : ' · ' + oddsTxt(hireChance(trackName));
         h += opt(`${trackName} <span class="sub-meta">${rank0.title} → ${CAREERS[trackName][CAREERS[trackName].length - 1].title}${info.blurb ? ' · ' + info.blurb : ''}</span>`, meta + odds, `applyJob('${trackName}')`, already || state.done['app_'+trackName] || ineligible);
       }
@@ -19878,6 +19881,7 @@ function seedThread(key, data, first, delay, step){
   return th;
 }
 const hasThread = key => threads().some(t => t.key === key);
+const atSea = () => threads().some(t => t.key === 'xr' && t.data && t.data.kind === 'sail');   // two years sailing around the world
 function nextStep(th, step, delay, note){ th.step = step; th.due = state.age + Math.max(1, delay || 1); if(note) th.path.push({age: state.age, text: note}); }
 function endThread(th, note, mood){
   if(note) th.path.push({age: state.age, text: note});
@@ -20348,8 +20352,9 @@ const CHAINS = {
     },
     scandal(th, a, ask){
       if(Math.random() < 0.5){
-        const j = state.job; if(j && j.salary) j.salary = Math.round(j.salary * 1.1);
-        pushEntry(a, `The fraud ${state.name} kept quiet about never comes out, and the boss rewards their loyalty.`, {happy:-1});
+        const j = state.job, still = j && j.track === th.data.track && j.salary;
+        if(still) j.salary = Math.round(j.salary * 1.1);
+        pushEntry(a, still ? `The fraud ${state.name} kept quiet about never comes out, and the boss rewards their loyalty with a raise.` : `The fraud at ${state.name}'s old company never comes out.`, {happy:-1});
         return endThread(th, 'The secret held, and silence was rewarded', 'mixed');
       }
       if(!ask) return 'wait';
@@ -20401,7 +20406,7 @@ const OPENERS = [
     const j = state.job;
     presentCustom(`${state.name} discovers that their boss has been cooking the books.`, [
       {label: 'Report it to the regulators', run: () => { pushEntry(a, `${state.name} reports their boss's cooked books to the regulators.`, {happy:2}); seedThread('whistle', {title: j.title, track: j.track}, 'Blew the whistle on their boss', 1, 'fallout'); }},
-      {label: 'Keep quiet and keep the job', run: () => { pushEntry(a, `${state.name} decides it's not their problem.`, {happy:-2}); seedThread('whistle', {title: j.title, track: j.track}, 'Kept quiet about the fraud', rint(1, 3), 'scandal'); }},
+      {label: 'Keep quiet and keep the job', run: () => { pushEntry(a, `${state.name} keeps quiet about their boss's cooked books and keeps the job.`, {happy:-2}); seedThread('whistle', {title: j.title, track: j.track}, 'Kept quiet about the fraud', rint(1, 3), 'scandal'); }},
     ]);
   }},
 ];
@@ -20713,7 +20718,7 @@ function enlist(key, officer, how){
   if(state.edu.school && !state.edu.program){ state.edu.school = null; }
   const j = threadJob('Military', rank);
   j.salary = Math.round(j.salary * b.pay / 100) * 100;
-  if(!state.movedOut){ state.movedOut = true; state.homeChoice = 'out'; state.relationships.forEach(r => { if(['Mother', 'Father', 'Sibling'].includes(r.type)) r.livingTogether = false; }); }   // service members live on base
+  if(!state.movedOut){ leaveParentsHome(); }   // service members live on base
   const prev = state.mil;
   state.mil = {branch:key, officer:!!officer, start:a, termEnd:a + (how === 'draft' ? 2 : 4), years: prev ? prev.years : 0, deployments: prev ? prev.deployments : 0, combat: prev ? prev.combat : 0,
     medals: prev ? prev.medals : [], status:'active', discharge:null, gi: prev ? prev.gi : false, giUsed: prev ? prev.giUsed : false, drafted: how === 'draft'};
@@ -20781,7 +20786,7 @@ function militaryYear(a, canAsk){
   let m = MIL(); const j = state.job;
   // a career soldier from an old save or an inherited life
   if(j && j.track === 'Military' && (!m || m.status !== 'active')) m = state.mil = Object.assign(m || {branch:'army', medals:[], deployments:0, combat:0, years:0, gi:false}, {status:'active', discharge:null, start:a, termEnd:a + 4});
-  if(j && j.track === 'Military' && !state.movedOut){ state.movedOut = true; state.homeChoice = 'out'; state.relationships.forEach(r => { if(['Mother', 'Father', 'Sibling'].includes(r.type)) r.livingTogether = false; }); }   // older saves: on base, not at home
+  if(j && j.track === 'Military' && !state.movedOut){ leaveParentsHome(); }   // older saves: on base, not at home
   if(state.mil && state.mil.pension && state.mil.status === 'veteran'){ state.mil.pension = Math.round(state.mil.pension * (1 + Math.max(0, yrInfl())) / 100) * 100; state.money += state.mil.pension; }
   if(state.mil && state.mil.status === 'active' && !(j && j.track === 'Military')){      // left service some other way (retirement age, inheritance)
     state.mil.status = 'veteran'; state.mil.discharge = state.mil.discharge || 'honorable'; state.mil.left = a;
@@ -20883,7 +20888,8 @@ function runGap(i){
   if(state.age < 18) return fromAge(18);
   if(state.crime.prison) return 'freedom';
   if(POL().campaign) return 'a campaign already under way';
-  if(state.done.ran) return 'next year (one race a year)';
+  if(state.done.ran || POL().leftAt === state.age) return 'next year (one race a year)';
+  if(POL().disgracedAt != null && state.age - POL().disgracedAt < 4){ const y = 4 - (state.age - POL().disgracedAt); return `${y} more year${y > 1 ? 's' : ''} for the scandal to fade`; }
   if(inOffice() && i <= officeIdx()) return 'a higher office';
   if(i === 5 && (POL().terms[5] || 0) >= 2) return 'term limits';
   if(i > officeReach()) return 'experience in a lower office';
@@ -20931,7 +20937,7 @@ function startCampaign(i, style, cost){
   const P = POL();
   if(style === 'donors') P.owed = (P.owed || 0) + 1;
   if(style === 'attack' && Math.random() < 0.25){ applyDelta({image:-8}); pushEntry(state.age, `${state.name}'s attack ads backfire and turn voters off.`, {happy:-3}); style = 'grass'; }
-  if(i === 5){ P.campaign = {office:5, style}; pushEntry(state.age, `${state.name} announces a run for President${P.party ? ' as a ' + PARTY_NAMES[P.party] : ''}. The campaign will run until election day.`, {happy:4, fame:4}); return; }
+  if(i === 5){ P.campaign = {office:5, style}; pushEntry(state.age, `${state.name} announces a run for President${P.party ? (P.party === 'independent' ? ' as an ' : ' as a ') + PARTY_NAMES[P.party] : ''}. The campaign will run until election day.`, {happy:4, fame:4}); return; }
   resolveElection(i, winChance(i, style));
 }
 function takeOffice(i){
@@ -21065,6 +21071,7 @@ function leaveOffice(i, disgraced){
   const P = POL(), o = OFFICES[i];
   if(state.job && state.job.track === 'Politics'){ convertCoworkersToFriends(); state.job = null; }
   if(P.wasRetired){ state.retired = true; P.wasRetired = false; }             // back to the pension they left behind
+  P.leftAt = state.age; if(disgraced) P.disgracedAt = state.age;                  // no running again the same year, and a scandal takes years to live down
   if(!disgraced && i >= 3) P.former = {title:o.title, fee:{3:150000, 4:400000, 5:1500000}[i], from:state.age, until:state.age + (i === 5 ? 10 : 5)};
 }
 // the presidency is decided on the national election calendar
@@ -21245,6 +21252,7 @@ const CROSSROADS = [
       {label:`Move to ${place} with ${p.name}`, pros:[`a stronger bond with ${p.name}`, 'a few years of adventure abroad'], cons:[state.job ? 'leave your job behind' : 'start over', 'friends and family far away'], run:() => {
         if(state.job){ leaveRoleFor('abroad'); convertCoworkersToFriends(); state.job = null; }
         bump(p, 20); drift(['Friend', 'Coworker', 'Contact'], 55); bondDelta(['Mother', 'Father', 'Sibling'], -15);
+        if(!state.movedOut) leaveParentsHome();
         pushEntry(a, `${state.name} and ${p.name} pack up for a few years in ${place}, where ${p.name} has a dream job.`, {happy:10});
         seedThread('xr', {kind:'abroad', place, rel:p.id, who:p.name}, `A few years in ${place} with ${p.name}`, rint(1, 3), 'abroad');
       }},
@@ -21507,7 +21515,7 @@ function crossroadsYear(a){
   for(const o of ok){ x -= wt(o); if(x <= 0){ c = o; break; } }
   if(!c.news && Math.random() > (c.w || 1)) return false;          // the rarer crossroads don't always come
   (state.xrUsed || (state.xrUsed = [])).push(c.key);
-  xrCurrent = c.key;
+  xrCurrent = c.key; state.xrAge = a;                              // a decision is pending this year: the job it's about won't vanish under it
   try{ return c.run(a) !== false; } finally{ xrCurrent = null; }
 }
 // what the big decisions led to, years later
@@ -22713,20 +22721,17 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-04-day-in-court', title:'Day in court update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-05-loose-ends', title:'Loose ends update', date:'December 2026', groups:[
   ['Improvements',[
-    ['⚖️', 'If you turn yourself in, you plead guilty and go straight to sentencing with a lighter sentence. There is no jury trial for a crime you confessed to.'],
-    ['💰', 'Money from any felony you got away with is taken back if detectives charge you for it later. Drug and smuggling money is forfeited, and stolen money goes back as restitution.'],
-    ['🏦', 'Prosecutors no longer reduce armed robbery or smuggling to a misdemeanor in a plea deal.'],
-    ['🚔', 'While you are on the run, the only jobs you can get are ones without a background check: retail, kitchens and the trades.'],
-    ['🪖', 'Enlisting moves you out of your parents\' home and onto base, and active-duty housing is covered.'],
-    ['✈️', 'Following your partner abroad is now a few years overseas, then a return home, and the log tells the whole story.'],
+    ['🗳️', 'You can run for office once a year. Losing a race or leaving office means waiting until next year to run again.'],
+    ['📰', 'If a scandal forces you to resign, voters need about four years to forget it before you can run again.'],
+    ['⛵', 'While you sail around the world you can\'t apply for jobs. That waits until you are home.'],
+    ['✈️', 'Moving abroad with your partner now moves you out of your parents\' home as well.'],
   ]],
   ['Fixes',[
-    ['📈', 'Stock splits in a year now share one line, and only the first explains what a split means.'],
-    ['🧾', 'Business inspection and supply-shortage outcomes now say what happened and what it cost.'],
-    ['🌍', 'A luxury trip reads "travels on a trip around the world" instead of "to around the world".'],
-    ['🚀', 'The "risky startup" event no longer says you joined a startup while you kept your old job.'],
+    ['💼', 'You are no longer laid off in the same year a big career decision about that job is waiting for you.'],
+    ['🤫', 'If you keep quiet about your boss\'s cooked books, the log now says what you kept quiet about. The loyalty raise only comes if you still work there.'],
+    ['🏛️', 'An independent candidate now runs for President "as an Independent" instead of "as a Independent".'],
   ]],
 ]};
 function whatsNewHtml(){
