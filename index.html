@@ -4991,7 +4991,7 @@ function buyAsset(key, financed){
   if(financed && FINANCEABLE.includes(t.category)){
     if(state.bankrupt || state.creditScore < 580) return;
     const down = Math.round(price * 0.2);
-    if(state.money < down) return;
+    if(state.money < down || loanAffordGap(price - down, t.category === 'Cars' ? (t.price >= 200000 ? 15 : 5) : 30, estApr())) return;
     state.money -= down;
     state.assetSeq++;
     const id = 'a' + state.assetSeq;
@@ -5970,6 +5970,7 @@ function buyListing(id, financed){
   if(financed){
     if(state.bankrupt || state.creditScore < 620) return;
     const down = Math.round(l.price * 0.25);
+    if(loanAffordGap(l.price - down, 30, estApr() + 0.01, listingRent(l))) return;
     if(!ensureCash(down)) return;
     state.money -= down;
   } else if(!ensureCash(l.price)) return;
@@ -6130,13 +6131,13 @@ function rentalCardHtml(x){
 }
 function listingHtml(l){
   const t = findCatalog(l.key), loc = locOf(l.loc), diff = (l.price - l.fair) / l.fair, rent = listingRent(l), down = Math.round(l.price * 0.25);
-  const canFin = state.creditScore >= 620 && !state.bankrupt && canPay(down);
+  const dti = loanAffordGap(l.price - down, 30, estApr() + 0.01, rent), canFin = state.creditScore >= 620 && !state.bankrupt && canPay(down) && !dti;
   return `<div class="invrow">
     <div class="itop"><span><b>${loc.name} ${t.name}</b>${l.cond < 50 ? ' <span class="tick">FIXER-UPPER</span>' : ''}</span><span class="price">${fmt(l.price)}</span></div>
     ${propertyArt(l.key, l.id)}<div class="veh-specs">${propDetails(l.key, l.id, l.units, l.cond)}</div>
     <div class="owned">${l.units > 1 ? l.units + ' units · ' : ''}condition ${l.cond}/100 · estimated value ${fmt(l.fair)} <span class="${diff <= 0 ? 'up' : 'down'}">(${Math.abs(Math.round(diff * 100))}% ${diff <= 0 ? 'below' : 'above'})</span><br>
     Rent if fully let: about ${fmt(rent)}/yr (${(rent / l.price * 100).toFixed(1)}% of the price)${loc.storms ? ' · storm risk' : loc.growth > 0 ? ' · values tend to rise faster' : loc.growth < 0 ? ' · values grow slowly' : ''}</div>
-    <div class="assetbuy"><button onclick="buyListing('${l.id}')" ${canPay(l.price) ? '' : 'disabled'}>Buy cash</button><button onclick="buyListing('${l.id}',true)" ${canFin ? '' : 'disabled'}>Mortgage (${fmt(down)} down)</button></div>
+    <div class="assetbuy"><button onclick="buyListing('${l.id}')" ${canPay(l.price) ? '' : 'disabled'}>Buy cash</button><button onclick="buyListing('${l.id}',true)" ${canFin ? '' : 'disabled'}>${dti ? 'Mortgage · needs ' + dti : `Mortgage (${fmt(down)} down)`}</button></div>
   </div>`;
 }
 function realEstateHtml(){
@@ -10870,7 +10871,8 @@ function assetCatalogRow(t, cat){
   const afford = state.money >= price;
   const financeable = FINANCEABLE.includes(cat);
   const down = Math.round(price * 0.2);
-  const canFinance = financeable && state.money >= down && state.creditScore >= 580 && !state.bankrupt;
+  const dti = financeable ? loanAffordGap(price - down, cat === 'Cars' ? (t.price >= 200000 ? 15 : 5) : 30, estApr()) : '';
+  const canFinance = financeable && state.money >= down && state.creditScore >= 580 && !state.bankrupt && !dti;
   return `<div class="invrow">
     <div class="itop"><span><b>${t.name}</b></span><span class="price">${fmt(price)}</span></div>
     ${models ? vehicleArt(t.key, vehColorPick(t.key) >= 0 ? VEH_COLORS[vehColorPick(t.key)][1] : null, vehPick(t.key)) + `<div class="veh-row"><select class="veh-select" aria-label="${t.name} make and model" onchange="pickModel('${t.key}', this.value)">` + models.map((m, i) => `<option value="${i}" ${i === vehPick(t.key) ? 'selected' : ''}>${m[7] ? m[7] + ' ' : ''}${m[0]} ${m[1]} · ${fmt(inflR(m[2], 100))}</option>`).join('') + '</select>' +
@@ -10880,7 +10882,7 @@ function assetCatalogRow(t, cat){
     <div class="assetbuy">
       <button onclick="buyAsset('${t.key}')" ${(locked || !afford) ? 'disabled' : ''}>${locked ? `Buy · ${fromAge(minA)}` : cat === 'Cars' ? 'Buy new' : 'Buy Cash'}</button>
       ${cat === 'Cars' && t.price <= 400000 ? `<button onclick="buyUsedVehicle('${t.key}')" ${locked || state.done['used_' + t.key] || !canPay(Math.round(price * 0.65)) ? 'disabled' : ''}>Used (~${fmt(Math.round(price * 0.58 / 100) * 100)})</button>` : ''}
-      ${financeable ? `<button onclick="buyAsset('${t.key}',true)" ${(locked || !canFinance) ? 'disabled' : ''}>Finance (${fmt(down)} down)</button>` : ''}
+      ${financeable ? `<button onclick="buyAsset('${t.key}',true)" ${(locked || !canFinance) ? 'disabled' : ''}>${dti && !locked ? 'Finance · needs ' + dti : `Finance (${fmt(down)} down)`}</button>` : ''}
     </div>
   </div>`;
 }
@@ -14771,6 +14773,14 @@ function applyBuilderLoan(){
   render();
 }
 function loanId(){ state.loanSeq++; return 'L' + state.loanSeq; }
+// what a lender checks before a mortgage or car loan: every yearly loan payment, the new one included, within 45% of income.
+// A rental's expected rent counts at 75%. Returns '' when the loan fits, otherwise the income it would take.
+function lenderIncome(){ const F = state.flow || {}; return Math.max(F.incomeTotal || 0, (state.job ? state.job.salary : 0) + (F.spouse || 0)); }
+const estApr = () => Math.max(0.03, Math.min(0.18, state.econ.rate + Math.max(0.005, (700 - state.creditScore) / 5000) + (felon() ? 0.03 : 0)));
+function loanAffordGap(principal, term, apr, rent){
+  const debts = state.loans.reduce((t, l) => t + (l.deferred ? 0 : loanDue(l)), 0), need = (debts + loanPay(principal, apr, term)) / 0.45 - (rent || 0) * 0.75;
+  return lenderIncome() >= need ? '' : 'an income of about ' + fmt(Math.ceil(need / 1000) * 1000);
+}
 function takeLoan(type, principal, term, apr, opts){
   const payment = principal <= 0 ? 0 : principal * apr / (1 - Math.pow(1+apr, -term));
   const loan = Object.assign({id:loanId(), type, principal, balance:principal, apr, term, yearlyPayment:Math.round(payment), yearsLeft:term, deferred:false}, opts||{});
@@ -16167,7 +16177,7 @@ function postSocial(typeKey, platKey){
   const trendMult = sm.trend === t.key ? 1.5 : 1;
   const appeal = t.appeal() + (sm.gear ? 10 : 0);
   const base = Math.max(3, Math.round((f*0.02 + appeal*1.5 + rint(-15,35)) * plat.growth * affOf(t, platKey) * trendMult * (sm.verified ? 1.1 : 1) * (t.mult || 1)));
-  const viralChance = (0.02 + t.viral + plat.viral + (sm.reputation > 70 ? 0.02 : 0) + (sm.verified ? 0.01 : 0)) * (trendMult > 1 ? 1.4 : 1);
+  const viralChance = (0.02 + t.viral + plat.viral + (sm.reputation > 70 ? 0.02 : 0) + (sm.verified ? 0.01 : 0)) * (trendMult > 1 ? 1.4 : 1) * (sm.canceled ? 0 : 1);   // canceled: nobody shares anything
   const backfireChance = (t.risk + plat.risk) * (sm.reputation < 30 ? 2 : sm.reputation > 75 ? 0.6 : 1);
 
   const r = Math.random(), delta = {};
@@ -16192,6 +16202,7 @@ function postSocial(typeKey, platKey){
     text += " It pays " + fmt(pay) + ".";
   }
   if(t.injury && kind === "bad" && Math.random() < 0.6){ delta.health = -rint(4,12); text += " It leaves a few bruises too."; }
+  if(sm.canceled && gain > 0){ gain = Math.max(1, Math.round(gain * 0.2)); text += " But the backlash still hangs over " + state.name + ", and few new people follow."; }
   sm.platforms[platKey] = Math.max(0, f + gain);
   sm.reputation = clampRep(sm.reputation + repDelta);
   syncFollowers();
@@ -16495,6 +16506,8 @@ const TRACK_MAJORS = {
   Aviation:['Engineering'], Politics:['Pre-Law','Communications','Business'], Military:['Engineering'], 'Law Enforcement':['Pre-Law'],
   Acting:['Fine Arts','Communications'], Music:['Fine Arts'], 'Green Energy':['Engineering'], 'Space Industry':['Engineering','Computer Science'], Firefighting:[], Culinary:[], Trades:[], Sports:[],
 };
+// how a program reads in a sentence
+const gradName = g => ({master:"a master's program", mba:'an MBA program', law:'law school', med:'medical school', phd:'a PhD program'})[g.key] || g.name.toLowerCase();
 const GRAD_PROGRAMS = [
   {key:'master', name:"Master's program", school:'Graduate School', years:2, tuition:15000, award:'Master', degree:"Master's"},
   {key:'mba', name:'MBA', school:'Business School', years:2, tuition:45000, award:'Master', degree:'MBA', needWork:2, tracks:['Business','Finance','Retail']},
@@ -16619,15 +16632,15 @@ function applyGrad(key){
   state.done['gradapp_' + key] = true;
   const gap = gradGap(g); if(gap){ render(); return; }
   const p = g.minGpa ? Math.max(0.1, Math.min(0.9, 0.5 + (e.gpa - g.minGpa) / 25 + (state.stats.smarts - (g.minSmarts || 60)) / 150 + (e.internships || 0) * 0.04 + (e.research ? 0.08 : 0))) : 0.9;
-  if(Math.random() > p){ pushEntry(state.age, `${n} applies to ${g.name.toLowerCase()} but isn't accepted this year.`, {happy:-3}); render(); return; }
+  if(Math.random() > p){ pushEntry(state.age, `${n} applies to ${gradName(g)} but isn't accepted this year.`, {happy:-3}); render(); return; }
   const cost = inflR(g.tuition, 100), opts = [];
   if(g.stipend) opts.push({label:`Accept (tuition waived, ${fmt(inflR(g.stipend, 100))} a year stipend)`, run:() => enrollGrad(g, 'paid')});
   else {
     opts.push({label:`Pay ${fmt(cost)}/yr`, run:() => enrollGrad(g, 'cash')});
     opts.push({label:`Student loans`, run:() => enrollGrad(g, 'loan')});
   }
-  opts.push({label:'Decline the offer', run:() => pushEntry(state.age, `${n} turns down ${g.name.toLowerCase()}.`, {})});
-  presentCustom(`${n} is accepted into ${g.name.toLowerCase()} (${g.years} years). ${g.stipend ? '' : 'Tuition is ' + fmt(cost) + ' a year.'}`, opts);
+  opts.push({label:'Decline the offer', run:() => pushEntry(state.age, `${n} turns down a place in ${gradName(g)}.`, {})});
+  presentCustom(`${n} is accepted into ${gradName(g)} (${g.years} years). ${g.stipend ? '' : 'Tuition is ' + fmt(cost) + ' a year.'}`, opts);
   render();
 }
 function gradGap(g){
@@ -16643,7 +16656,7 @@ function enrollGrad(g, method){
   if(state.job){ leaveRoleFor('school'); convertCoworkersToFriends(); state.job = null; }
   e.program = {kind:'grad', key:g.key, name:g.school, years:g.years, year:0, award:g.award, degree:g.degree, major: g.key === 'master' || g.key === 'phd' ? (last ? last.major : 'Undecided') : null, tracks:g.tracks || [], stipend:g.stipend || 0, aid:0, tuition:g.tuition};
   e.school = g.school; e.financeMethod = method; e.gpa = Math.max(65, e.gpa); e.endAge = state.age + g.years;
-  pushEntry(state.age, `${state.name} starts ${g.name.toLowerCase()}${method === 'loan' ? ' on student loans' : ''}.`, {happy:5});
+  pushEntry(state.age, `${state.name} starts ${gradName(g)}${method === 'loan' ? ' on student loans' : ''}.`, {happy:5});
 }
 // ---- the school year ----
 function programYear(a){
@@ -22741,17 +22754,14 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-06-clear-minds', title:'Clear minds update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-07-the-bank-checks', title:'The bank checks update', date:'December 2026', groups:[
   ['Improvements',[
-    ['🧠', 'A dementia diagnosis now affects working life. Each year it may force you to stop working, and treatment slows that down. If you are 60 or older you retire.'],
-    ['🚫', 'With dementia you can no longer apply for jobs, run for office or start a business.'],
-    ['🪖', 'You can\'t start a business while on active military duty or sailing around the world.'],
-    ['⛵', 'Running for office also waits until you are home from sea.'],
+    ['🏦', 'Banks now check your income before a mortgage or car loan. All your loan payments, including the new one, have to fit within about 45% of your income. For a rental, most of the expected rent counts.'],
+    ['🏘️', 'When a loan is out of reach, the button tells you the income you would need.'],
+    ['📵', 'Being canceled online now lasts. While the backlash runs, nothing you post goes viral, and new followers come slowly.'],
   ]],
   ['Fixes',[
-    ['✍️', 'The log now uses "an" where it should: "an Ensign", "an art studio", "an icon", "an 80% chance", and many more.'],
-    ['🩺', 'Plural conditions read right when they end: "migraines clear up".'],
-    ['🏠', 'Moving for a partner\'s job reads "keeps working remotely as a paralegal".'],
+    ['🎓', 'Grad school reads right: "starts an MBA program", "is accepted into a PhD program", "starts a master\'s program".'],
   ]],
 ]};
 function whatsNewHtml(){
