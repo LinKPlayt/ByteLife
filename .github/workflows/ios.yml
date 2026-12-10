@@ -1,0 +1,48 @@
+name: iOS build
+
+# Builds the Capacitor iOS app for the simulator, runs it, and saves a screenshot.
+# It never signs or uploads anything. Does not touch the GitHub Pages deploy.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [ "index.html", "icons/**", "ios/**", "native-shell/**", "scripts/**", "package.json", "package-lock.json", "capacitor.config.json", ".github/workflows/ios.yml" ]
+  push:
+    branches-ignore: [ main ]
+    paths: [ "ios/**", "native-shell/**", "scripts/**", "package.json", "package-lock.json", "capacitor.config.json", ".github/workflows/ios.yml" ]
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build the app's copy of the game and copy it into Xcode
+        run: npm run ios:sync
+      - run: xcodebuild -version
+      - name: Build for the iOS simulator
+        working-directory: ios/App
+        run: |
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Run it in a simulator and take a screenshot
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print(next(x['udid'] for r,l in d.items() if 'iOS' in r for x in l if x['name'].startswith('iPhone')))")
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" ios/App/build/Build/Products/Debug-iphonesimulator/App.app
+          xcrun simctl launch "$DEVICE" com.linkplayt.bytelife
+          sleep 15
+          xcrun simctl io "$DEVICE" screenshot simulator.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: simulator-screenshot
+          path: simulator.png

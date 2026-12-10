@@ -1,0 +1,24 @@
+{
+  "name": "bytelife",
+  "private": true,
+  "version": "1.0.0",
+  "description": "BYTELIFE native iOS wrapper (Capacitor). The game itself is index.html.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "build": "node scripts/build-www.mjs",
+    "ios:sync": "npm run build && cap sync ios",
+    "ios:open": "cap open ios",
+    "ios:assets": "node scripts/make-assets.mjs"
+  },
+  "dependencies": {
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/ios": "^9.1.1",
+    "@capacitor/splash-screen": "^9.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
