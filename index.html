@@ -1591,7 +1591,7 @@ function ensureCash(amount){
 function coverOverdraft(){ if(state.money < 0) ensureCash(0); }
 
 function pushEntry(age, text, delta){
-  if(typeof text === 'string') text = text.replace(/D\.C\.\.(?!\.)/g, 'D.C.');     // a sentence that ends on "Washington, D.C." keeps one period
+  if(typeof text === 'string') text = text.replace(/(D\.C|\bCo|\bInc|\bJr|\bSr)\.\.(?!\.)/g, '$1.');     // a sentence that ends on "D.C." or "Brewing Co." keeps one period
   const applied = applyDelta(delta);
   const entry = {age, text, dtext: deltaText(applied)};
   try{ const mk = momentFor(text); entry.moment = mk; if(mk) state.moments = (state.moments || []).concat([{k:mk, age}]).slice(-60); } catch(e){}
@@ -2719,7 +2719,7 @@ const CHOICE_EVENTS = [
     {label:'Say yes', delta:{happy:6,money:-200}},
     {label:'Go with a group of friends', delta:{happy:4,friends:4}},null,1,
     {label:'Skip it', delta:{happy:-2}}],
-  [18,24,n=>`${n}'s friends want to road-trip to {c}.`,
+  [18,24,n=>`${n}'s friends want to road-trip to {uc}.`,
     {label:'Go ($900)', delta:{happy:8,money:-900,friends:5}},
     {label:"Sit this one out", delta:{friends:-3,money:200}}],
   [19,35,n=>`A friend asks ${n} to invest $5,000 in their startup.`,
@@ -2729,9 +2729,9 @@ const CHOICE_EVENTS = [
     {label:'Have it out with them', risk:0.6, win:{happy:3}, lose:{happy:-3,friends:-3}, winText:'Things actually improve.', loseText:'It turns into a cold war.'},
     {label:'Just clean it yourself', delta:{happy:-2}},'renter&single',1,
     {label:'Find a new place ($1,000)', delta:{money:-1000,happy:4}}],
-  [21,40,n=>`${n} is offered a job in {c}, far from family.`,
-    {label:'Take it and move', delta:{happy:4,family:-8,money:3000}},
-    {label:'Stay close to home', delta:{family:4}},'job'],
+  [21,40,n=>`${n} is asked to spend six months at the company's office in {c}, far from family.`,
+    {label:'Go for six months', delta:{happy:5,family:-5,money:3000,smarts:2}},
+    {label:'Stay close to home', delta:{family:3}},'job'],
   [22,45,n=>`A crypto influencer swears a brand-new coin will make ${n} rich.`,
     {label:'Put in $2,000', risk:0.2, win:{money:14000,happy:6}, lose:{money:-2000,happy:-3}, winText:'It rockets, and they cash out in time.', loseText:'The coin turns out to be a rug pull.'},
     {label:'Ignore the hype', delta:{smarts:1}}],
@@ -3232,12 +3232,12 @@ const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 const rint = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
 const roll = v => Array.isArray(v) ? rint(v[0], v[1]) : v;
 function fill(t){
-  const f = /\{f\}/.test(t) && state ? freeName() : pick(FRIENDS), h = pick(HOBBIES), c = pick(CITIES), p = pick(PETS), d = pick(FOODS);
+  const f = /\{f\}/.test(t) && state ? freeName() : pick(FRIENDS), uc = /\{uc\}/.test(t) ? placeName(pick(PLACES.filter(x => (x.kind === 'big' || x.kind === 'city') && !(state && x.key === state.place))).key) : '', h = pick(HOBBIES), c = pick(CITIES), p = pick(PETS), d = pick(FOODS);
   let mine = 'the family pet', dog = 'the dog';
   if(/\{mypet\}/.test(t) && state.pets && state.pets.length){ const pt = pick(state.pets); mine = pt.name; state.evPet = pt.id; }
   if(/\{mydog\}/.test(t)){ const dogs = (state.pets || []).filter(p => p.species === 'dog'); if(dogs.length){ const pt = pick(dogs); dog = pt.name; state.evPet = pt.id; } }
   const mate = /\{sp\}/.test(t) ? (state.relationships.find(r => r.type === 'Spouse') || state.relationships.find(r => r.type === 'Partner')) : null;
-  return t.replace(/\{sp\}/g, mate ? mate.name : 'their partner').replace(/\{mypet\}/g, mine).replace(/\{mydog\}/g, dog).replace(/\{n\}/g, state.name).replace(/\{f\}/g, f).replace(/\{h\}/g, h).replace(/\{c\}/g, c).replace(/\{pet\}/g, p).replace(/\{food\}/g, d).replace(/\{rel\}/g, state.evTarget ? state.evTarget.name : 'a friend');
+  return t.replace(/\{sp\}/g, mate ? mate.name : 'their partner').replace(/\{mypet\}/g, mine).replace(/\{mydog\}/g, dog).replace(/\{n\}/g, state.name).replace(/\{f\}/g, f).replace(/\{h\}/g, h).replace(/\{c\}/g, c).replace(/\{uc\}/g, uc).replace(/\{pet\}/g, p).replace(/\{food\}/g, d).replace(/\{rel\}/g, state.evTarget ? state.evTarget.name : 'a friend');
 }
 function loseEvPet(){ if(state.evPet) state.pets = (state.pets || []).filter(p => p.id !== state.evPet); state.evPet = null; }
 const inTrack = (t, minRank) => !!(state.job && state.job.track === t && state.job.rank >= (minRank || 0));
@@ -3356,7 +3356,7 @@ const BANK = [
   E(8,110,"{rel} invites {n} to dinner",[["and the night turns into hours of laughter",{happy:5,bond:6}],["and it is a little awkward, but still nice",{happy:2,bond:3}]],null,1.2,["Friend"]),
   E(12,110,"{rel} asks {n} for a favor",[["and {n} comes through",{bond:6,happy:2}],["and {n} has to say no",{bond:-4}]],null,1.2,["Friend"]),
   E(16,110,"{rel} lands a great new job",[["and {n} celebrates with them",{happy:4,bond:5}]],null,1,["Friend"]),
-  E(14,110,"{rel} is moving to {c}",[["and they promise to stay close",{happy:-3,bond:-3}],["and {n} helps pack the truck",{happy:-1,bond:4}]],null,1,["Friend"]),
+  E(14,110,"{rel} is moving to {c}",[["and they promise to stay close",{happy:-3,bond:-3}],["and {n} helps pack the boxes",{happy:-1,bond:4}]],null,1,["Friend"]),
   E(10,110,"{rel} and {n} fall out over a misunderstanding",[["and clear the air quickly",{bond:2,happy:-1}],["and do not speak for months",{bond:-12,happy:-5}]],null,1.2,["Friend"]),
   E(10,110,"{rel} surprises {n} on their birthday",[["and it turns out to be the best day of the year",{happy:8,bond:6}]],null,1,["Friend"]),
   E(16,110,"{rel} goes through a rough breakup",[["and {n} is there for every late-night call",{bond:8,happy:-2}],["and {n} struggles to find the right words",{bond:2,happy:-3}]],null,1,["Friend"]),
@@ -3465,7 +3465,7 @@ const BANK = [
   E(26,45,"{n} burns out after months of overwork",[["and takes a long weekend to reset",{health:-3,happy:-4}],["and needs a serious break",{health:-8,happy:-9}]],"job"),
   E(26,45,"{n} takes up running and signs up for a 10K",[["and crosses the finish line smiling",{health:6,happy:6}],["and limps the last mile",{health:2,happy:3}]]),
   E(26,45,"{n} gets a call that an old friend is in town",[["and they stay up all night catching up",{happy:7,friends:5}]]),
-  E(26,45,"{n} moves to {c} for a fresh start",[["and thrives in the new city",{happy:8,smarts:2,money:-3000}],["and finds the first year lonely",{happy:-4,money:-3000}]],"afford"),
+  E(26,45,"{n} spends a month living out of a suitcase in {c}",[["and comes home with fresh energy",{happy:8,smarts:2,money:-3000}],["and finds the month lonely",{happy:-4,money:-3000}]],"afford"),
   E(26,45,"{n} signs up for a cooking class",[["and discovers a hidden talent",{happy:5,smarts:2,money:-200}]]),
   E(26,45,"{n} loses a wallet on a trip",[["and gets it back untouched",{happy:2}],["and spends days canceling cards",{happy:-4,credit:-4}]]),
   E(26,45,"{n} starts therapy to work through old stress",[["and finds real relief",{happy:7,smarts:2,money:-800}]]),
@@ -3473,7 +3473,7 @@ const BANK = [
   E(30,45,"{n} reaches a decade of friendship with {f}",[["and they celebrate with a trip",{happy:8,friends:6,money:-400}]],"friends"),
   E(26,45,"{n} is asked to be best man or maid of honor",[["and gives a toast that has the room in tears",{happy:7,friends:5}],["and loses the speech mid-sentence",{happy:-2,friends:3}]]),
   E(26,45,"{n} gets a surprise gift from a distant relative's estate",[["and puts it to good use",{money:3500,happy:6}]],null,0.4),
-  E(26,45,"{n} takes a long weekend in {c}",[["and returns refreshed",{happy:7,health:2,money:-900}],["and loses a day to canceled flights",{happy:-1,money:-900}]]),
+  E(26,45,"{n} takes a long weekend in {uc}",[["and returns refreshed",{happy:7,health:2,money:-900}],["and loses a day to canceled flights",{happy:-1,money:-900}]]),
   E(30,45,"{n} starts waking up with a sore back",[["and finally invests in a better chair",{health:2,money:-300}],["and ignores it until it flares up",{health:-5}]]),
   E(26,45,"{n} meets an inspiring mentor",[["and picks up a career-changing lesson",{smarts:5,happy:4}]]),
   E(26,45,"{n} spends a quiet year rediscovering {h}",[["and it brings back a spark",{happy:6}]]),
@@ -5469,15 +5469,16 @@ function relocate(key, o){
   }
   const sp = state.relationships.find(r => r.type === 'Spouse'); if(sp) also.push(`${sp.name} comes too`);
   const kids = state.relationships.filter(r => r.type === 'Child' && r.age < 18);
-  if(kids.length){ kids.forEach(k => { if(k.age >= 12) k.closeness = Math.max(10, k.closeness - 6); }); also.push(kids.length > 1 ? 'the kids change schools' : kids[0].name + ' changes schools');
-    const teen = kids.find(k => k.age >= 13); if(teen){ teen.closeness = Math.max(10, teen.closeness - 4); also.push(`${teen.name} is furious about leaving their friends`); } }
+  if(kids.length){ kids.forEach(k => { if(k.age >= 12) k.closeness = Math.max(10, k.closeness - 6); }); const teen = kids.find(k => k.age >= 13); if(teen) teen.closeness = Math.max(10, teen.closeness - 4);
+    if(kids.length > 1) also.push('the kids change schools');
+    also.push(kids.length === 1 ? kids[0].name + ' changes schools' + (teen ? ' and is furious about leaving their friends' : '') : teen ? `${teen.name} is furious about leaving their friends` : null); }
   const lost = o.noDrift ? [] : drift(['Friend', 'Coworker', 'Contact'], 55);
   if(key === state.homeTown) bondDelta(['Mother', 'Father', 'Sibling'], 10);
   else if(from === state.homeTown) bondDelta(['Mother', 'Father', 'Sibling'], -8);
   if(!state.movedOut){ leaveParentsHome(); }
   settlePlace(key, a);
   state.lastMoveAge = a; state.moveOpen = false;
-  bits.after = also.length ? ' ' + also.map(x => x.charAt(0).toUpperCase() + x.slice(1)).join('. ') + '.' : '';
+  bits.after = also.some(Boolean) ? ' ' + also.filter(Boolean).map(x => x.charAt(0).toUpperCase() + x.slice(1)).join('. ') + '.' : '';
   makeListings();                                           // the local property market
   if(!o.silent) pushEntry(a, `${n} moves from ${placeName(from)} to ${placeName(key)}${o.why ? ' ' + o.why : ''}${key === state.homeTown ? ', back home' : ''}${o.cost ? ' (' + fmt(o.cost) + ' for the move)' : o.job === 'offer' || o.why ? ' (the new employer pays for the move)' : ''}${bits.length ? (bits.length > 1 ? ', ' : ' and ') + andList(bits) : ''}.${bits.after}${lost.length ? ' Over time ' + n + ' loses touch with ' + andList(lost.length > 3 ? lost.slice(0, 3).concat('others') : lost) + '.' : ''}`, {happy: hasMyTrait('Adventurous') ? 8 : 3});
   addMilestone(p.icon, 'Moved to ' + placeName(key));
@@ -5627,7 +5628,7 @@ function jobPlaceHtml(){
 }
 function placeLifeText(){
   const L = placesLived().filter((k, i, a) => a.indexOf(k) === i).map(placeName);
-  return ((L.length > 1 ? ` Home was ${L[0]}, then ${andList(L.slice(1))}.` : ` They spent their life in ${L[0]}.`) + (state.honoredAge != null ? ` ${placeTitle(state.homeTown)} honored them at ${state.honoredAge}.` : '')).replace(/D\.C\.\.(?!\.)/g, 'D.C.');
+  return ((L.length > 5 ? ` Home was ${L[0]}, then ${L.length - 2} other places, and finally ${L[L.length - 1]}.` : L.length > 1 ? ` Home was ${L[0]}, then ${andList(L.slice(1))}.` : ` They spent their life in ${L[0]}.`) + (state.honoredAge != null ? ` ${placeTitle(state.homeTown)} honored them at ${state.honoredAge}.` : '')).replace(/D\.C\.\.(?!\.)/g, 'D.C.');
 }
 // ---- Places, part three: job offers from other cities, a spouse's offer, long distance, and hometown honors ----
 const placeScore = (track, p) => placeHire(track, p) + (placePay(track, p) - 1) * 40;
@@ -17143,7 +17144,7 @@ function retire(silent){
   const j = state.job;
   if(j){ convertCoworkersToFriends(); state.job = null; }
   state.pension = Math.round(pensionFor() * cut / 100) * 100;
-  pushEntry(state.age, `${state.name} retires${early ? ' early' : ''}${j ? ' from their job as ' + j.title : ''}, settling into a pension of ${fmt(state.pension)} a year.`, {happy:8});
+  pushEntry(state.age, `${state.name} retires${early ? ' early' : ''}${j ? ' from their job as ' + j.title : ''}, settling into a pension of ${fmt(state.pension)} a year${state.mil && state.mil.pension ? ' on top of their military pension' : ''}.`, {happy:8});
   if(j && j.years >= 15 && !(TRACK_INFO[j.track] || {}).elect){
     const gift = pick(['an engraved watch', 'a framed photo of the whole team', 'a set of golf clubs', 'a scrapbook of notes from everyone']);
     pushEntry(state.age, `After ${j.years} years, ${state.name}'s coworkers throw them a send-off and present them with ${gift}.`, {happy:5});
@@ -17203,17 +17204,17 @@ function workYear(a){
   // stress wears on health in the years without a break from it; exercise helps the body cope
   const stressHurts = stressHealth && !unwound(state.lastDone) && Math.random() < (exercisedThisYear() ? 0.3 : 0.6);
   if(stressHurts || stressHappy) applyDelta({health: stressHurts ? stressHealth : 0, happy:stressHappy});
-  if(stressHurts && state.stats.health < 50 && Math.random() < 0.3) pushEntry(a, freshLine('stressHp', [`The pressure of work as ${rank.title} is wearing ${state.name} down. A real break, or some exercise, would help.`,
-    `${state.name} is running on fumes at work. Their doctor would tell them to take a vacation.`, `Long, tense days as ${rank.title} are taking a toll on ${state.name}'s health.`]), {});
+  if(stressHurts && state.stats.health < 50 && Math.random() < 0.3) pushEntry(a, freshLine('stressHp', [`The pressure of work as ${j.title || rank.title} is wearing ${state.name} down. A real break, or some exercise, would help.`,
+    `${state.name} is running on fumes at work. Their doctor would tell them to take a vacation.`, `Long, tense days as ${j.title || rank.title} are taking a toll on ${state.name}'s health.`]), {});
   const info = TRACK_INFO[j.track] || {};
   if(info.maxAge && a >= info.maxAge){
     convertCoworkersToFriends(); state.job = null;
-    pushEntry(a, `${state.name}'s body can't keep up any more, and they retire from ${j.track.toLowerCase()} as ${rank.title}.`, {happy:-4});
+    pushEntry(a, `${state.name}'s body can't keep up any more, and they retire from ${j.track.toLowerCase()} as ${j.title || rank.title}.`, {happy:-4});
     return;
   }
   if(info.risk && Math.random() < info.risk * (trackFx(j.track).danger ? 2.5 : 1)){
     const c = addCondition('bone', a);
-    pushEntry(a, c ? `${state.name} is injured on the job as ${rank.title} and breaks a bone.` : `${state.name} is hurt on the job.`, {health:-6, happy:-3});
+    pushEntry(a, c && j.track === 'Military' ? `${state.name} breaks a bone in a training accident.` : c ? `${state.name} is injured on the job as ${j.title || rank.title} and breaks a bone.` : `${state.name} is hurt on the job.`, {health:-6, happy:-3});
   }
   if(j.track === 'Military' && !state.mil && Math.random() < 0.15){
     const bonus = Math.round(j.salary * 0.15);
@@ -17222,7 +17223,7 @@ function workYear(a){
   if(info.elect && j.rank >= 1 && Math.random() < 0.06){
     pushEntry(a, `${state.name} is caught up in a political scandal.`, {happy:-6, rep:-10, image:-10});
     POL().scandal = a; POL().approval = Math.max(0, POL().approval - 15);
-    if(Math.random() < 0.35){ leaveOffice(j.rank, true); pushEntry(a, `${state.name} is forced to resign as ${rank.title}.`, {happy:-8}); return; }
+    if(Math.random() < 0.35){ leaveOffice(j.rank, true); pushEntry(a, `${state.name} is forced to resign as ${j.title || rank.title}.`, {happy:-8}); return; }
   }
 
   if(j.years % 5 === 0 && !info.elect){                      // every five years with the same employer
@@ -17232,7 +17233,7 @@ function workYear(a){
   if(!info.elect && j.track !== 'Military' && state.xrAge !== a && Math.random() < layoffChance(j)){
     convertCoworkersToFriends();
     state.job = null;
-    pushEntry(a, `${state.name} is laid off from their job as ${rank.title}.`, {happy:-6});
+    pushEntry(a, `${state.name} is laid off from their job as ${j.title || rank.title}.`, {happy:-6});
     return;
   }
 
@@ -17244,7 +17245,7 @@ function workYear(a){
       const mentor = mentorOf();
       j.rank++; j.title = j.track === 'Military' && state.mil ? milTitle(j.rank) : next.title;
       j.salary = Math.max(Math.round(j.salary * 1.12 / 100) * 100, startingSalary(j.track, j.rank));
-      pushEntry(a, (TRACK_INFO[j.track] || {}).elect ? `${state.name} wins the election and becomes ${next.title} — salary now ${fmt(j.salary)}.` : `${next.title === 'Business Owner' ? state.name + ' buys out the boss and takes over the contracting firm' : state.name + ' earns a promotion to ' + next.title} — salary now ${fmt(j.salary)}.${mentor ? ' ' + mentor.name + "'s mentoring helped." : ''}`, {happy: (TRACK_INFO[j.track] || {}).star ? 12 : 6});
+      pushEntry(a, (TRACK_INFO[j.track] || {}).elect ? `${state.name} wins the election and becomes ${next.title} — salary now ${fmt(j.salary)}.` : `${next.title === 'Business Owner' ? state.name + ' buys out the boss and takes over the contracting firm' : state.name + ' earns a promotion to ' + j.title} — salary now ${fmt(j.salary)}.${mentor ? ' ' + mentor.name + "'s mentoring helped." : ''}`, {happy: (TRACK_INFO[j.track] || {}).star ? 12 : 6});
       return;
     }
   }
@@ -17789,7 +17790,7 @@ function doActivity(i){
   if(x.key === 'karaoke' && hasMyTrait('Funny')){ delta.happy = (delta.happy || 0) + 2; text = text.replace(/\.$/, ' and has the whole bar laughing.'); }
   if(x.key === 'cooking'){ bumpHobby('cooking', 4); if(Math.random() < 0.3 && H().habits.diet === 'junk'){ H().habits.diet = 'normal'; text = text.replace(/\.$/, ' and gives up junk food.'); } }
   if((x.key === 'concert' || x.key === 'worship') && Math.random() < 0.25 && state.relationships.length < 60){
-    const f = newRel('Friend', {age:Math.max(6, state.age + rint(-6, 6)), closeness:rint(30, 45), origin:x.key === 'concert' ? 'at a concert' : 'at a place of worship'}); if(actBatch) extra.push(`${x.key === 'concert' ? 'At the concert' : 'At a service'}, ${state.name} meets ${f.name}.`); else text = text.replace(/\.$/, '') + ', and meets ' + f.name + '.';
+    const f = newRel('Friend', {age:Math.max(6, state.age + rint(-6, 6)), closeness:rint(30, 45), origin:x.key === 'concert' ? 'at a concert' : 'at a place of worship'}); if(actBatch) extra.push(`${x.key === 'concert' ? 'At the concert' : 'At a service'}, ${state.name} meets ${f.name}.`); else text = text.replace(/\.$/, '') + (/ and /.test(text) ? ', where they meet ' : ', and meets ') + f.name + '.';
   }
   if(x.key === 'club' && !hasRel('Partner', 'Spouse') && Math.random() < 0.15 && state.relationships.length < 60){
     const r = newRel('Partner', {age:Math.max(21, state.age + rint(-4, 4)), closeness:rint(40, 55), origin:'at a club'}); text = text.replace(/\.$/, '') + ', and goes home with a number. ' + r.name + ' calls the next day.'; delta.happy = (delta.happy || 0) + 3;
@@ -17811,10 +17812,12 @@ function doActivity(i){
 }
 
 // ---------- Hobbies: free-time skill progression that can open career doors ----------
+// the word for a hobby inside a sentence: "keeps at weightlifting", not "keeps at gym"
+const hobbyNoun = h => h.noun || h.name.toLowerCase();
 const HOBBY_LIST = [
   {key:'gaming', name:'Gaming', minAge:6, cost:0, stat:{happy:3,smarts:1}},
   {key:'fishing', name:'Fishing', minAge:6, cost:0, stat:{happy:4,health:1}},
-  {key:'gym', name:'Gym', minAge:13, cost:20, stat:{health:4,looks:2}},
+  {key:'gym', name:'Gym', noun:'weightlifting', minAge:13, cost:20, stat:{health:4,looks:2}},
   {key:'running', name:'Running', minAge:8, cost:0, stat:{health:5,happy:1}},
   {key:'photography', name:'Photography', minAge:10, cost:30, stat:{happy:3,smarts:2}, career:'Freelance Photographer'},
   {key:'music', name:'Music', minAge:8, cost:20, stat:{happy:4,smarts:1}, career:'Gigging Musician'},
@@ -17822,9 +17825,9 @@ const HOBBY_LIST = [
   {key:'art', name:'Art', minAge:6, cost:15, stat:{happy:3,looks:1}, career:'Commissioned Artist'},
   {key:'reading', name:'Reading', minAge:5, cost:0, stat:{smarts:4}},
   {key:'golf', name:'Golf', minAge:10, cost:60, stat:{happy:2,looks:1}},
-  {key:'cars', name:'Cars', minAge:12, cost:40, stat:{smarts:2,happy:2}, career:'Custom Mechanic'},
+  {key:'cars', name:'Cars', noun:'car restoration', minAge:12, cost:40, stat:{smarts:2,happy:2}, career:'Custom Mechanic'},
   {key:'hiking', name:'Hiking', minAge:6, cost:0, stat:{health:4,happy:2}},
-  {key:'traveling', name:'Traveling', minAge:16, cost:400, stat:{happy:6,smarts:1}},
+  {key:'traveling', name:'Traveling', noun:'travel', minAge:16, cost:400, stat:{happy:6,smarts:1}},
   {key:'collecting', name:'Collecting', minAge:6, cost:50, stat:{happy:3}},
   {key:'sports', name:'Sports', minAge:6, cost:0, stat:{health:5,happy:2}},
   {key:'acting', name:'Acting', minAge:6, cost:10, stat:{happy:3,looks:1}},
@@ -17857,14 +17860,14 @@ function hobbiesYear(a){
   const masters = HOBBY_LIST.filter(h => !h.gamble && hobbyLevel(h.key) >= 90 && (state.lastDone || {})['hob_' + h.key]);
   if(masters.length && a >= 14 && !state.crime.prison && Math.random() < 0.2){
     const h = pick(masters), pay = inflR(rint(5, 25) * 100, 10);
-    pushEntry(a, `${state.name}'s mastery of ${h.name.toLowerCase()} pays off: people pay for lessons and commissions, bringing in ${fmt(pay)}.`, {money:pay, happy:2});
+    pushEntry(a, `${state.name}'s mastery of ${hobbyNoun(h)} pays off: people pay for lessons and commissions, bringing in ${fmt(pay)}.`, {money:pay, happy:2});
   }
   clubsYear(a);
   const skilled = HOBBY_LIST.filter(h => !h.gamble && h.key !== 'gym' && hobbyLevel(h.key) >= 60 && (state.lastDone || {})['hob_' + h.key]);
   const kid = state.relationships.find(r => r.type === 'Child' && r.age >= 6 && r.age <= 16 && !r.taught);
   if(skilled.length && kid && a >= 25 && !state.crime.prison && Math.random() < 0.3){
     const h = pick(skilled); kid.taught = h.key; bump(kid, 8);
-    pushEntry(a, `${state.name} teaches ${kid.name} the basics of ${h.name.toLowerCase()}, and it becomes their thing to do together.`, {happy:3});
+    pushEntry(a, `${state.name} teaches ${kid.name} the basics of ${hobbyNoun(h)}, and it becomes their thing to do together.`, {happy:3});
   }
 }
 function hobbyLevel(key){ return (state.hobbies[key] && state.hobbies[key].level) || 0; }
@@ -17872,18 +17875,18 @@ function hobbyLevel(key){ return (state.hobbies[key] && state.hobbies[key].level
 const clubFee = () => inflR(150, 10), clubCount = () => Object.keys(state.hobbyClubs || {}).length;
 function toggleHobbyClub(key){
   const h = HOBBY_LIST.find(x => x.key === key), c = state.hobbyClubs || (state.hobbyClubs = {}); if(!h || h.gamble || state.crime.prison) return;
-  if(c[key]){ delete c[key]; pushEntry(state.age, `${state.name} drops out of their ${h.name.toLowerCase()} club.`, {}); }
+  if(c[key]){ delete c[key]; pushEntry(state.age, `${state.name} drops out of their ${hobbyNoun(h)} club.`, {}); }
   else { if(!hobbyLevel(key) || clubCount() >= 2 || !ensureCash(clubFee())) return; state.money -= clubFee(); c[key] = state.age; bumpHobby(key, 2);
-    pushEntry(state.age, `${state.name} joins a local ${h.name.toLowerCase()} club.`, {happy:2}); }
+    pushEntry(state.age, `${state.name} joins a local ${hobbyNoun(h)} club.`, {happy:2}); }
   render();
 }
 function clubsYear(a){
   const c = state.hobbyClubs || {};
   Object.keys(c).forEach(key => {
     const h = HOBBY_LIST.find(x => x.key === key); if(!h || state.crime.prison){ delete c[key]; return; }
-    if(!ensureCash(clubFee())){ delete c[key]; pushEntry(a, `${state.name} can't afford the ${h.name.toLowerCase()} club fees any more and lets the membership lapse.`, {happy:-1}); return; }
+    if(!ensureCash(clubFee())){ delete c[key]; pushEntry(a, `${state.name} can't afford the ${hobbyNoun(h)} club fees any more and lets the membership lapse.`, {happy:-1}); return; }
     state.money -= clubFee(); bumpHobby(key, 2);
-    if(Math.random() < 0.15 && state.relationships.length < 60){ const f = newRel('Friend', {age:Math.max(8, a + rint(-10, 10)), closeness:rint(35, 50), origin:'at the ' + h.name.toLowerCase() + ' club'}); pushEntry(a, `${state.name} becomes friends with ${f.name} from the ${h.name.toLowerCase()} club.`, {happy:2}); }
+    if(Math.random() < 0.15 && state.relationships.length < 60){ const f = newRel('Friend', {age:Math.max(8, a + rint(-10, 10)), closeness:rint(35, 50), origin:'at the ' + hobbyNoun(h) + ' club'}); pushEntry(a, `${state.name} becomes friends with ${f.name} from the ${hobbyNoun(h)} club.`, {happy:2}); }
   });
 }
 // skilled enough to teach: a paid workshop once a year
@@ -17892,7 +17895,7 @@ function teachWorkshop(key){
   state.done.workshop = true;
   const pay = inflR(rint(3, 8) * 100 * (lvl >= 90 ? 2 : 1), 10), f = Math.random() < 0.25 && state.relationships.length < 60 ? newRel('Friend', {closeness:rint(30, 45), origin:'at a workshop you taught'}) : null;
   bumpHobby(key, 1);
-  pushEntry(state.age, `${state.name} teaches ${aan(h.name.toLowerCase())} workshop to a room of beginners and earns ${fmt(pay)}${f ? '. One student, ' + f.name + ', becomes a friend' : ''}.`, {money:pay, happy:3});
+  pushEntry(state.age, `${state.name} teaches ${aan(hobbyNoun(h))} workshop to a room of beginners and earns ${fmt(pay)}${f ? '. One student, ' + f.name + ', becomes a friend' : ''}.`, {money:pay, happy:3});
   render();
 }
 function hobbyTier(lvl){ return lvl >= 90 ? 'Master' : lvl >= 70 ? 'Expert' : lvl >= 35 ? 'Skilled' : lvl > 0 ? 'Beginner' : 'Untried'; }
@@ -17914,13 +17917,13 @@ function practiceHobby(key){
   }
   const milestone = hobbyTier(hb.level) !== hobbyTier(wasLevel);
   pushEntry(state.age, milestone
-    ? `${state.name} keeps at ${h.name.toLowerCase()} and levels up to ${hobbyTier(hb.level)}.`
-    : `${state.name} spends time on ${h.name.toLowerCase()}.`, {});
+    ? `${state.name} ${({Beginner:'takes up', Skilled:'keeps at it and gets good at', Expert:'keeps at it and becomes an expert at', Master:'keeps at it and masters'})[hobbyTier(hb.level)] || 'keeps at'} ${hobbyNoun(h)}.`
+    : `${state.name} spends time on ${hobbyNoun(h)}.`, {});
   // a skilled hobbyist runs into people who love the same thing
   if(hb.level >= 35 && state.age >= 8 && !state.done.hobFriend && !state.crime.prison && state.relationships.length < 60 && Math.random() < 0.04){
     state.done.hobFriend = true;
-    const r = newRel('Friend', {closeness: rint(40, 55), origin: 'through ' + h.name.toLowerCase()});
-    pushEntry(state.age, `${state.name} gets to know ${r.name}, another ${h.name.toLowerCase()} fan, and they become friends.`, {happy:3});
+    const r = newRel('Friend', {closeness: rint(40, 55), origin: 'through ' + hobbyNoun(h)});
+    pushEntry(state.age, `${state.name} gets to know ${r.name}, another ${hobbyNoun(h)} fan, and they become friends.`, {happy:3});
   }
   render();
 }
@@ -17932,10 +17935,10 @@ function enterCompetition(key){
   const r = Math.random(), win = (hb.level - 30) / 110;
   if(r < win * 0.35){
     const prize = inflR(1000 + hb.level * 60, 50);
-    pushEntry(state.age, `${state.name} wins first place in ${aan(h.name.toLowerCase())} competition and takes home ${fmt(prize)}.`, {money:prize, happy:10, fans:8});
+    pushEntry(state.age, `${state.name} wins first place in ${aan(hobbyNoun(h))} competition and takes home ${fmt(prize)}.`, {money:prize, happy:10, fans:8});
   } else if(r < win){
-    pushEntry(state.age, `${state.name} places in ${aan(h.name.toLowerCase())} competition.`, {money:inflR(200 + hb.level * 10, 10), happy:5});
-  } else pushEntry(state.age, `${state.name} enters ${aan(h.name.toLowerCase())} competition but doesn't place.`, {happy:-2});
+    pushEntry(state.age, `${state.name} places in ${aan(hobbyNoun(h))} competition.`, {money:inflR(200 + hb.level * 10, 10), happy:5});
+  } else pushEntry(state.age, `${state.name} enters ${aan(hobbyNoun(h))} competition but doesn't place.`, {happy:-2});
   hb.level = Math.min(100, hb.level + 2);
   render();
 }
@@ -20456,11 +20459,11 @@ const OPENERS = [
       {label: 'Give in', run: () => { if(!findRel(l.id)) state.relationships.push(l); bump(l, 20); pushEntry(a, `${state.name} begins a secret affair with ${l.name}.`, {happy:6}); seedThread('affair', {rel: l.id, lover: l.name, partner: p.id}, `Began an affair with ${l.name}`, 1, 'secret'); }},
     ]);
   }},
-  {key:'gamble', min:21, max:75, w:0.8, cond:() => state.money > inflR(3000, 100), run(a){
+  {key:'gamble', min:21, max:75, w:0.8, cond:() => state.money > inflR(3000, 100) && !(state.actCount && state.actCount.gamble), run(a){   // a first night at the casino
     const win = inflR(rint(5, 20) * 100, 50);
     state.money += win;
     presentCustom(`Friends drag ${state.name} to a casino for the night. Beginner's luck: they walk out ${fmt(win)} richer.`, [
-      {label: 'Fun night, never again', run: () => pushEntry(a, `${state.name} wins ${fmt(win)} at a casino, pockets it and never goes back.`, {happy:4})},
+      {label: 'Fun night, never again', run: () => pushEntry(a, `${state.name} wins ${fmt(win)} at a casino, pockets it and quits while ahead.`, {happy:4})},
       {label: 'Come back next weekend', run: () => { pushEntry(a, `${state.name} can't stop thinking about that win.`, {happy:3}); seedThread('gamble', {stage: 1, lost: 0}, `Won ${fmt(win)} at a casino and went back for more`, 1, 'hooked'); }},
     ]);
   }},
@@ -22810,18 +22813,18 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-10-declared', title:'The declared major update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-11-shipshape', title:'The shipshape update', date:'December 2026', groups:[
   ['Improvements',[
-    ['🎓', 'College students who start out Undecided now declare a major by their second year, so no one graduates with "a Bachelor\'s in Undecided". Stronger students lean toward the harder programs.'],
-    ['🔀', 'Switching majors is real now: the log says what you switched from and to, and you graduate in the new major.'],
-    ['🏚️', 'When a move breaks up a couple or pulls the kids out of school, that news gets its own sentence instead of trailing off the end of a long one.'],
-    ['🕊️', 'Rival celebrities, famous names and friends in everyday moments no longer share a name with your family, living or gone.'],
+    ['⚓', 'Navy, Air Force and Marine careers now use their own ranks in promotions and daily life, so a sailor makes Petty Officer instead of Corporal. Service injuries read as training accidents.'],
+    ['🎖️', 'A veteran who retires again from a civilian job is told the new pension comes on top of their military pension. Both keep paying.'],
+    ['🗺️', 'Road trips, long weekends and other getaways now name a real city on the map, never the one you live in. Working abroad is a six-month posting, and a "fresh start" is a month away from home.'],
+    ['🏋️', 'Hobbies read naturally: "takes up weightlifting" or "gets good at car restoration" instead of "the gym" or "cars", and each skill level gets its own wording.'],
+    ['🎰', 'The beginner\'s-luck casino night only happens if you\'ve never been to a casino before.'],
   ]],
   ['Fixes',[
-    ['🌡️', 'Storms and heat waves no longer say you got through safely and then that you were hurt. Injuries now fit the disaster.'],
-    ['📰', 'Obituaries read right for the famous ("fans mourn a familiar face", "a superstar" or "an icon"), only say "surrounded by family" when there is family, and don\'t call a long life long twice.'],
-    ['🏢', 'Buying a 4-unit building no longer says "4-unit" twice, and a student housing purchase names the building.'],
-    ['✏️', 'Text fixes: forced sales name "the" property, a tradesperson who reaches the top takes over the contracting firm instead of being "promoted to Business Owner", and friends give the toast at weddings.'],
+    ['🧳', 'A move with one child now says that child changes schools in one sentence, instead of "the kids" and then their name.'],
+    ['📜', 'Obituaries for people who lived in many places name the first and last homes and count the rest instead of listing them all.'],
+    ['✏️', 'Text fixes: no double period after names like "Brewing Co.", and meeting someone at a concert or service no longer strings "and" twice.'],
   ]],
 ]};
 function whatsNewHtml(){
