@@ -3232,7 +3232,7 @@ const pick = arr => arr[Math.floor(Math.random() * arr.length)];
 const rint = (lo, hi) => lo + Math.floor(Math.random() * (hi - lo + 1));
 const roll = v => Array.isArray(v) ? rint(v[0], v[1]) : v;
 function fill(t){
-  const f = pick(FRIENDS), h = pick(HOBBIES), c = pick(CITIES), p = pick(PETS), d = pick(FOODS);
+  const f = /\{f\}/.test(t) && state ? freeName() : pick(FRIENDS), h = pick(HOBBIES), c = pick(CITIES), p = pick(PETS), d = pick(FOODS);
   let mine = 'the family pet', dog = 'the dog';
   if(/\{mypet\}/.test(t) && state.pets && state.pets.length){ const pt = pick(state.pets); mine = pt.name; state.evPet = pt.id; }
   if(/\{mydog\}/.test(t)){ const dogs = (state.pets || []).filter(p => p.species === 'dog'); if(dogs.length){ const pt = pick(dogs); dog = pt.name; state.evPet = pt.id; } }
@@ -3861,7 +3861,7 @@ const BANK = [
   E(8,18,'{n} and {rel} build a treehouse together',[['and it barely survives the first storm',{happy:6,bond:6}]],null,1,['Sibling','Friend']),
   E(12,30,'{n} gets into a huge fight with {rel}',[['and they make up a week later',{bond:-3,happy:-2}],['and they stop speaking for a month',{bond:-10,happy:-5}]],null,1,['Sibling','Friend']),
   E(18,90,'{rel} throws {n} a surprise party',[['and they are genuinely shocked',{happy:8,bond:6}]],null,0.8,['Friend','Partner','Spouse','Sibling']),
-  E(20,70,'{n} is the best person at {rel}\'s wedding',[['and the speech kills',{happy:6,bond:8}]],null,0.8,['Friend','Sibling']),
+  E(20,70,'{n} gives the toast at {rel}\'s wedding',[['and the speech kills',{happy:6,bond:8}]],null,0.8,['Friend','Sibling']),
   E(25,80,'{n} helps {rel} through a breakup',[['with ice cream and bad movies',{happy:2,bond:8}]],null,1,['Friend','Sibling']),
   E(25,90,'{rel} gets sick and {n} visits every day',[['until they recover',{happy:-1,bond:10}]],null,0.8,['Mother','Father','Sibling','Friend']),
   E(30,90,'{n} discovers {rel} has been secretly saving to give them a gift',[['and it is exactly what they wanted',{happy:7,bond:6}]],null,0.6,['Partner','Spouse','Child']),
@@ -4067,7 +4067,14 @@ function generateEvent(a){
   const e = pickWeighted(freshOnly(pool), x => x.w), r = pick(e.r);
   remember(e); if(onceKey(e)) once.push(onceKey(e));
   if(e.rt) state.evTarget = pick(state.relationships.filter(x => e.rt.includes(x.type)));
-  const text = fill(e.t + ', ' + r[0] + '.');
+  let text = fill(e.t + ', ' + r[0] + '.');
+  const prog = state.edu && state.edu.program;
+  if(e.t === '{n} switches majors' && prog && prog.kind === 'college'){
+    // the switch is real: the new major is what they graduate in
+    const from = prog.major && prog.major !== 'Undecided' ? prog.major : null;
+    prog.major = pickMajor(from);
+    text = `${state.name} ${from ? 'switches from ' + from + ' to ' + prog.major : 'declares a major in ' + prog.major}, ${r[0]}.`;
+  }
   return {text: text.charAt(0).toUpperCase() + text.slice(1), delta: scaleMoneyDelta(r[1])};
 }
 
@@ -5436,7 +5443,7 @@ function leaveParentsHome(){ state.movedOut = true; state.homeChoice = 'out'; st
 // everything that follows a move; also used by life events that move you
 function relocate(key, o){
   o = o || {};
-  const p = placeOf(key), from = state.place, a = state.age, n = state.name, bits = [];
+  const p = placeOf(key), from = state.place, a = state.age, n = state.name, bits = [], also = [];   // also: what happens to the people around them, told as sentences of their own
   if(o.cost){ pay(o.cost); }
   state.assets.forEach(x => { if(x.category === 'Homes' && !x.city) x.city = from; });   // homes stay where they were built
   const j = state.job;
@@ -5456,22 +5463,23 @@ function relocate(key, o){
   const ld = state.relationships.find(r => r.longDistance === key);
   if(ld){ ld.longDistance = null; ld.ldYears = 0; state.ldWin = true; bits.push(`is back with ${ld.name} at last`); }
   if(partner && !o.keepPartner){
-    if(Math.random() < 0.25 + partner.closeness / 140) bits.push(`${partner.name} comes along`);
-    else if(partner.closeness >= 40 && Math.random() < 0.6){ partner.longDistance = from; partner.ldYears = 0; partner.livingTogether = false; bits.push(`${partner.name} stays in ${placeName(from)}, and they try long distance`); applyDelta({happy:-3}); }
-    else { state.relationships = state.relationships.filter(r => r.id !== partner.id); bits.push(`${partner.name} won't leave, and they break up`); applyDelta({happy:-8}); }
+    if(Math.random() < 0.25 + partner.closeness / 140) also.push(`${partner.name} comes along`);
+    else if(partner.closeness >= 40 && Math.random() < 0.6){ partner.longDistance = from; partner.ldYears = 0; partner.livingTogether = false; also.push(`${partner.name} stays in ${placeName(from)}, and they try long distance`); applyDelta({happy:-3}); }
+    else { state.relationships = state.relationships.filter(r => r.id !== partner.id); also.push(`${partner.name} won't leave, and they break up`); applyDelta({happy:-8}); }
   }
-  const sp = state.relationships.find(r => r.type === 'Spouse'); if(sp) bits.push(`${sp.name} comes too`);
+  const sp = state.relationships.find(r => r.type === 'Spouse'); if(sp) also.push(`${sp.name} comes too`);
   const kids = state.relationships.filter(r => r.type === 'Child' && r.age < 18);
-  if(kids.length){ kids.forEach(k => { if(k.age >= 12) k.closeness = Math.max(10, k.closeness - 6); }); bits.push(kids.length > 1 ? 'the kids change schools' : kids[0].name + ' changes schools');
-    const teen = kids.find(k => k.age >= 13); if(teen){ teen.closeness = Math.max(10, teen.closeness - 4); bits.push(`${teen.name} is furious about leaving their friends`); } }
+  if(kids.length){ kids.forEach(k => { if(k.age >= 12) k.closeness = Math.max(10, k.closeness - 6); }); also.push(kids.length > 1 ? 'the kids change schools' : kids[0].name + ' changes schools');
+    const teen = kids.find(k => k.age >= 13); if(teen){ teen.closeness = Math.max(10, teen.closeness - 4); also.push(`${teen.name} is furious about leaving their friends`); } }
   const lost = o.noDrift ? [] : drift(['Friend', 'Coworker', 'Contact'], 55);
   if(key === state.homeTown) bondDelta(['Mother', 'Father', 'Sibling'], 10);
   else if(from === state.homeTown) bondDelta(['Mother', 'Father', 'Sibling'], -8);
   if(!state.movedOut){ leaveParentsHome(); }
   settlePlace(key, a);
   state.lastMoveAge = a; state.moveOpen = false;
+  bits.after = also.length ? ' ' + also.map(x => x.charAt(0).toUpperCase() + x.slice(1)).join('. ') + '.' : '';
   makeListings();                                           // the local property market
-  if(!o.silent) pushEntry(a, `${n} moves from ${placeName(from)} to ${placeName(key)}${o.why ? ' ' + o.why : ''}${key === state.homeTown ? ', back home' : ''}${o.cost ? ' (' + fmt(o.cost) + ' for the move)' : o.job === 'offer' || o.why ? ' (the new employer pays for the move)' : ''}${bits.length ? (bits.length > 1 ? ', ' : ' and ') + andList(bits) : ''}.${lost.length ? ' Over time ' + n + ' loses touch with ' + lost.slice(0, 3).join(', ') + (lost.length > 3 ? ' and others' : '') + '.' : ''}`, {happy: hasMyTrait('Adventurous') ? 8 : 3});
+  if(!o.silent) pushEntry(a, `${n} moves from ${placeName(from)} to ${placeName(key)}${o.why ? ' ' + o.why : ''}${key === state.homeTown ? ', back home' : ''}${o.cost ? ' (' + fmt(o.cost) + ' for the move)' : o.job === 'offer' || o.why ? ' (the new employer pays for the move)' : ''}${bits.length ? (bits.length > 1 ? ', ' : ' and ') + andList(bits) : ''}.${bits.after}${lost.length ? ' Over time ' + n + ' loses touch with ' + andList(lost.length > 3 ? lost.slice(0, 3).concat('others') : lost) + '.' : ''}`, {happy: hasMyTrait('Adventurous') ? 8 : 3});
   addMilestone(p.icon, 'Moved to ' + placeName(key));
   return bits;
 }
@@ -5495,8 +5503,12 @@ function placeYear(a){
       d.money = -Math.round(dmg * (1 - cover));
       text += ` ${n}'s home takes ${fmt(dmg)} in damage${cover ? ', and insurance pays most of the repairs' : ', with no home insurance to help'}.`;
     } else if(p.risk.dmg && state.movedOut){ const loss = inflR(rint(3, 12) * 100, 50); d.money = -loss; text += ` ${n} loses about ${fmt(loss)} in ruined belongings and time off.`; }
-    else text += ` ${n} gets through it safely.`;
-    if(Math.random() < 0.15){ d.health = -rint(3, 8); text += ' They are hurt in the chaos.'; }
+    const hurt = Math.random() < 0.15;
+    if(hurt){
+      d.health = -rint(3, 8);
+      const how = {heat:'The heat sends them to urgent care for a day', wildfire:'The smoke leaves them coughing for weeks', blizzard:'They slip on the ice and are hurt', flood:'They are hurt wading through the floodwater'}[p.risk.kind] || 'They are hurt in the chaos';
+      text += ` ${how}.`;
+    } else if(!d.money) text += ` ${n} gets through it safely.`;
     pushEntry(a, text, d);
   } else if(a >= 6 && Math.random() < 0.08 * evMult()){
     // each of a city's little moments happens on its own once; exploring the city can still turn them up again
@@ -5987,7 +5999,7 @@ function buyListing(id, financed){
   state.assets[state.assets.length - 1].seed = l.id; state.assets[state.assets.length - 1].builtCond = l.cond; state.assets[state.assets.length - 1].builtYear = curYear();
   state.listings = state.listings.filter(x => x.id !== id);
   const gap = l.fair - l.price;
-  pushEntry(state.age, `${state.name} buys ${aan((l.units > 1 ? l.units + '-unit ' : '') + t.name.toLowerCase())} in ${aan(loc.name.toLowerCase())} area for ${fmt(l.price)}${financed ? ' with a mortgage' : ' in cash'}${gap > l.fair * 0.05 ? ', well below what it is worth' : gap < -l.fair * 0.05 ? ', paying over the odds' : ''}.`, {happy:4});
+  pushEntry(state.age, `${state.name} buys ${aan(l.units > 1 && !/unit|duplex/i.test(t.name) ? l.units + '-unit ' + t.name.toLowerCase() + (t.key === 'student' ? ' building' : '') : t.name.toLowerCase())} in ${aan(loc.name.toLowerCase())} area for ${fmt(l.price)}${financed ? ' with a mortgage' : ' in cash'}${gap > l.fair * 0.05 ? ', well below what it is worth' : gap < -l.fair * 0.05 ? ', paying over the odds' : ''}.`, {happy:4});
   render();
 }
 function rentalNormalize(x){
@@ -11260,7 +11272,7 @@ const SURNAMES = ['Vance','Sterling','Blake','Monroe','Hart','Okafor','Reyes','L
 const W = () => state.world;
 function freshWorld(){ return {year: new Date().getFullYear(), celebs:[], fx:{}, medTech:0, taxMult:1, wageMult:1, news:[], ipoCount:0}; }
 function makeCeleb(kind, young){
-  return {name: pick(FRIENDS) + ' ' + pick(SURNAMES), kind, role: pick(CELEB_KINDS[kind]), age: young ? rint(19, 26) : rint(22, 50), active:true};
+  return {name: freeName() + ' ' + pick(SURNAMES), kind, role: pick(CELEB_KINDS[kind]), age: young ? rint(19, 26) : rint(22, 50), active:true};
 }
 function ensureCelebs(){
   const w = W();
@@ -11991,7 +12003,7 @@ function fameAct(key){
   else if(key === 'stunt'){
     if(Math.random() < 0.45) pushEntry(state.age, `${n}'s publicity stunt works perfectly. Everyone is talking about them.`, {fame:8, happy:4});
     else pushEntry(state.age, `${n}'s publicity stunt backfires and looks desperate.`, {fame:2, image:-10, happy:-3});
-  } else if(key === 'feud') pushEntry(state.age, `${n} starts a very public feud with ${pick(FRIENDS)} ${pick(['Vance', 'Sterling', 'Blake', 'Monroe', 'Hart'])}, a rival celebrity.`, {fame:7, image:-8, happy:1});
+  } else if(key === 'feud') pushEntry(state.age, `${n} starts a very public feud with ${freeName()} ${pick(['Vance', 'Sterling', 'Blake', 'Monroe', 'Hart'])}, a rival celebrity.`, {fame:7, image:-8, happy:1});
   else if(key === 'reality'){
     f.lastReality = state.age;
     const good = Math.random() < 0.5;
@@ -15807,7 +15819,7 @@ function coverWithAssets(a){
   const sold = [];
   for(const x of spare){
     if(state.money >= 0) break;
-    sellAssetFor(x.id, x.value * 0.85); sold.push(x.name);
+    sellAssetFor(x.id, x.value * 0.85); sold.push('the ' + x.name);
   }
   if(sold.length) pushEntry(a, `With bills piling up, ${state.name} has to sell ${sold.length > 2 ? sold.slice(0, 2).join(', ') + ' and ' + (sold.length - 2) + ' more' : sold.join(' and ')} at a discount.`, {happy:-6});
 }
@@ -16688,7 +16700,21 @@ function programYear(a){
   e.gpa = clamp(e.gpa + (state.stats.smarts - 55) / 12 + (Math.random() * 8 - 4));
   applyDelta({smarts:1});
   p.year++;
+  // undecided students settle on a major by the end of sophomore year
+  if(p.kind === 'college' && (!p.major || p.major === 'Undecided') && p.year >= Math.min(2, p.years)) declareMajor(p, a, p.year >= p.years);
   if(p.year >= p.years) graduate(a);
+}
+// a major that suits the student: stronger students lean toward the harder programs
+function pickMajor(not){
+  const s = state.stats.smarts;
+  const pool = (s >= 75 ? ['Computer Science', 'Engineering', 'Pre-Med', 'Finance', 'Pre-Law', 'Business']
+              : s >= 55 ? ['Business', 'Nursing', 'Education', 'Finance', 'Communications', 'Computer Science', 'Fine Arts']
+              : ['Business', 'Education', 'Communications', 'Fine Arts']).filter(m => m !== not);
+  return pick(pool.length ? pool : MAJORS.slice(0, -1));
+}
+function declareMajor(p, a, quiet){
+  p.major = pickMajor();
+  if(!quiet) pushEntry(a, `${state.name} declares a major in ${p.major}.`, {happy:2});
 }
 function graduate(a){
   const e = ED(), p = e.program, n = state.name, g = Math.round(e.gpa);
@@ -17218,7 +17244,7 @@ function workYear(a){
       const mentor = mentorOf();
       j.rank++; j.title = j.track === 'Military' && state.mil ? milTitle(j.rank) : next.title;
       j.salary = Math.max(Math.round(j.salary * 1.12 / 100) * 100, startingSalary(j.track, j.rank));
-      pushEntry(a, (TRACK_INFO[j.track] || {}).elect ? `${state.name} wins the election and becomes ${next.title} — salary now ${fmt(j.salary)}.` : `${state.name} earns a promotion to ${next.title} — salary now ${fmt(j.salary)}.${mentor ? ' ' + mentor.name + "'s mentoring helped." : ''}`, {happy: (TRACK_INFO[j.track] || {}).star ? 12 : 6});
+      pushEntry(a, (TRACK_INFO[j.track] || {}).elect ? `${state.name} wins the election and becomes ${next.title} — salary now ${fmt(j.salary)}.` : `${next.title === 'Business Owner' ? state.name + ' buys out the boss and takes over the contracting firm' : state.name + ' earns a promotion to ' + next.title} — salary now ${fmt(j.salary)}.${mentor ? ' ' + mentor.name + "'s mentoring helped." : ''}`, {happy: (TRACK_INFO[j.track] || {}).star ? 12 : 6});
       return;
     }
   }
@@ -19885,9 +19911,10 @@ function die(cause){
     : a < 55 ? ['after a sudden illness','in an unexpected accident']
     : a < 68 ? ['after a sudden illness','after a short illness','after a long illness']
     : a < 80 ? ['after a long illness','peacefully, after a good life']
-    : ['peacefully, in their sleep','surrounded by family','after a remarkably long and full life'];
+    : ['peacefully, in their sleep', state.relationships.some(r => ['Spouse', 'Partner', 'Child', 'Sibling'].includes(r.type)) ? 'surrounded by family' : 'quietly, after a long life','after a remarkably long and full life'];
+  const how = pick(causes);
   state.obit = {title: `${state.name}'s record closes at ${state.age}${state.generation > 1 ? ' (generation ' + state.generation + ')' : ''}`,
-    text: `They passed ${pick(causes)}${a >= 90 ? ', having lived to a remarkable age' : ''}.${placeLifeText()}${state.fame.peak >= 50 ? ' Fans around the world mourn ' + aan(fameTier(state.fame.peak).toLowerCase()) + (state.fame.awards.length ? ' with ' + state.fame.awards.length + ' major award' + (state.fame.awards.length > 1 ? 's' : '') : '') + '.' : ''} Final net worth: ${fmt(netWorth())} (about ${fmt(netWorth() / state.econ.cumInflation)} in today's money). ${legacyText()} Health: ${state.stats.health}, Happiness: ${state.stats.happy}.`};
+    text: `They passed ${how}${a >= 90 && !/long/.test(how) ? ', having lived to a remarkable age' : ''}.${placeLifeText()}${state.fame.peak >= 50 ? (state.fame.peak >= 70 ? ' Fans around the world mourn ' + (state.fame.peak >= 90 ? 'an icon' : 'a superstar') : ' Fans mourn a familiar face') + (state.fame.awards.length ? ' with ' + state.fame.awards.length + ' major award' + (state.fame.awards.length > 1 ? 's' : '') : '') + '.' : ''} Final net worth: ${fmt(netWorth())} (about ${fmt(netWorth() / state.econ.cumInflation)} in today's money). ${legacyText()} Health: ${state.stats.health}, Happiness: ${state.stats.happy}.`};
   document.getElementById('choices').innerHTML = '';
   try{ achOnDeath(); } catch(e){}
   showGameOver();
@@ -20354,7 +20381,7 @@ const CHAINS = {
       const r = Math.random(), p = hasRel('Partner', 'Spouse');
       if(r < 0.35 && !p){ const x = newRel('Partner', {age: clampAge(a + rint(-3, 3)), closeness: 60, origin: 'in the new city'}); pushEntry(a, `In the new city, ${state.name} meets ${x.name}, and sparks fly.`, {happy:10}); return endThread(th, `Met ${x.name} in the new city`, 'good'); }
       const j = state.job;
-      if(r < 0.7 && j && !notCareer(j) && CAREERS[j.track][j.rank + 1] && !rankGap(CAREERS[j.track][j.rank + 1], j.track)){ j.rank++; j.title = CAREERS[j.track][j.rank].title; j.salary = Math.max(j.salary, startingSalary(j.track, j.rank)); pushEntry(a, `The move pays off: ${state.name} earns a promotion to ${j.title}.`, {happy:8}); return endThread(th, 'The career took off after the move', 'good'); }
+      if(r < 0.7 && j && !notCareer(j) && CAREERS[j.track][j.rank + 1] && !rankGap(CAREERS[j.track][j.rank + 1], j.track)){ j.rank++; j.title = CAREERS[j.track][j.rank].title; j.salary = Math.max(j.salary, startingSalary(j.track, j.rank)); pushEntry(a, `The move pays off: ${state.name} ${j.title === 'Business Owner' ? 'takes over a contracting firm' : 'earns a promotion to ' + j.title}.`, {happy:8}); return endThread(th, 'The career took off after the move', 'good'); }
       bondDelta(['Mother', 'Father', 'Sibling'], -6);
       pushEntry(a, `Far from family and old friends, ${state.name} feels lonely in the new city.`, {happy:-8});
       endThread(th, 'Got the job, but felt lonely far from home', 'mixed');
@@ -21245,8 +21272,8 @@ const CROSSROADS = [
       {label:'Accept and move', pros:[`+${fmt(raise)} a year`, 'a fresh start in a new city'], cons:[friends ? 'some friendships will fade' : 'leaving everyone behind', 'far from family'], run:() => {
         j.salary += raise; j.years = 0; j.remote = false;
         const lost = drift(['Friend', 'Coworker', 'Contact'], 60); bondDelta(['Mother', 'Father', 'Sibling'], -12);
-        const moved = relocate(dest, {silent:true, noDrift:true}).filter(b => !/remote|transfer|leaves the job/.test(b));
-        pushEntry(a, `${state.name} packs up and moves to ${city}, starting at ${fmt(j.salary)}${moved.length ? '; ' + andList(moved) : ''}.${lost.length ? ' Over time they lose touch with ' + lost.slice(0, 3).join(', ') + (lost.length > 3 ? ' and others' : '') + '.' : ''}`, {happy:4});
+        const mv = relocate(dest, {silent:true, noDrift:true}), moved = mv.filter(b => !/remote|transfer|leaves the job/.test(b));
+        pushEntry(a, `${state.name} packs up and moves to ${city}, starting at ${fmt(j.salary)}${moved.length ? ', and ' + andList(moved) : ''}.${mv.after}${lost.length ? ' Over time they lose touch with ' + andList(lost.length > 3 ? lost.slice(0, 3).concat('others') : lost) + '.' : ''}`, {happy:4});
         seedThread('move', {}, `Moved to ${city} for a ${fmt(raise)} raise`, rint(1, 2), 'settle');
       }},
       {label:'Decline and stay home', pros:['keep every relationship', 'family stays close'], cons:['miss the opportunity', 'wonder what might have been'], run:() => {
@@ -21547,7 +21574,7 @@ const CROSSROADS = [
         if(!remote && state.job){ leaveRoleFor('country'); convertCoworkersToFriends(); state.job = null; }
         drift(['Friend', 'Coworker', 'Contact'], 45);
         const moved = relocate('country', {silent:true, noDrift:true});
-        pushEntry(a, `${state.name} trades city life in ${placeName(state.placeLog[state.placeLog.length - 2].key)} for a farmhouse in the countryside${moved.length ? '; ' + andList(moved) : ''}.`, {happy:8, health:5});
+        pushEntry(a, `${state.name} trades city life in ${placeName(state.placeLog[state.placeLog.length - 2].key)} for a farmhouse in the countryside${moved.length ? ', and ' + andList(moved) : ''}.${moved.after}`, {happy:8, health:5});
       }},
       {label:'Ride it out in the city', pros:['keep your life intact'], cons:['months cooped up in a small apartment'], run:() => pushEntry(a, `${state.name} rides out the pandemic in the city.`, {happy:-3})},
     ]);
@@ -22783,16 +22810,18 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-09-word-gets-around', title:'The word gets around update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-10-declared', title:'The declared major update', date:'December 2026', groups:[
   ['Improvements',[
-    ['📉', 'Losing a whistleblower lawsuit now has teeth: you are blacklisted in your field for six years, and hiring odds there drop sharply. The job list shows it.'],
-    ['💞', 'Everyday moments with your partner now use their name instead of "their partner" or "their spouse".'],
-    ['🕊️', 'New friends, babies and grandchildren no longer get the name of someone who has died.'],
+    ['🎓', 'College students who start out Undecided now declare a major by their second year, so no one graduates with "a Bachelor\'s in Undecided". Stronger students lean toward the harder programs.'],
+    ['🔀', 'Switching majors is real now: the log says what you switched from and to, and you graduate in the new major.'],
+    ['🏚️', 'When a move breaks up a couple or pulls the kids out of school, that news gets its own sentence instead of trailing off the end of a long one.'],
+    ['🕊️', 'Rival celebrities, famous names and friends in everyday moments no longer share a name with your family, living or gone.'],
   ]],
   ['Fixes',[
-    ['🎖️', 'Officers now serve on with a retention bonus instead of "reenlisting". Time in uniform brings a pay-scale raise, not a loyalty raise and a plaque.'],
-    ['🏛️', 'Elected officials and service members no longer get corporate year-end bonuses.'],
-    ['✏️', 'Text fixes: "a toothpaste brand", and a vivid dream that "still thinks about it years later" reads right.'],
+    ['🌡️', 'Storms and heat waves no longer say you got through safely and then that you were hurt. Injuries now fit the disaster.'],
+    ['📰', 'Obituaries read right for the famous ("fans mourn a familiar face", "a superstar" or "an icon"), only say "surrounded by family" when there is family, and don\'t call a long life long twice.'],
+    ['🏢', 'Buying a 4-unit building no longer says "4-unit" twice, and a student housing purchase names the building.'],
+    ['✏️', 'Text fixes: forced sales name "the" property, a tradesperson who reaches the top takes over the contracting firm instead of being "promoted to Business Owner", and friends give the toast at weddings.'],
   ]],
 ]};
 function whatsNewHtml(){
