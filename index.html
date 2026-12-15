@@ -10950,7 +10950,7 @@ const REL_WORDS = {Child:['daughter','son'], Sibling:['sister','brother'], Spous
 function relLabel(r){ const w = REL_WORDS[r.type]; return w && r.gender === 'female' ? w[0] : w && r.gender === 'male' ? w[1] : r.type.toLowerCase(); }
 // a name that fits the person's gender, and that nobody else in the family already has
 function freeName(gender){
-  const taken = [state.name].concat(state.relationships.map(x => x.name), state.relationships.filter(x => x.spouse).map(x => x.spouse.name), (state.departed || []).filter(d => !d.pet).map(d => d.name), (state.neighbors || []).map(x => x.name));
+  const taken = [state.name].concat(state.relationships.map(x => x.name), state.relationships.filter(x => x.spouse).map(x => x.spouse.name), (state.departed || []).filter(d => !d.pet).map(d => d.name), (state.neighbors || []).map(x => x.name), state.rival ? [state.rival.name] : []);
   const pool = gender === 'female' || gender === 'male' ? (Math.random() < 0.15 ? NAMES.unisex : NAMES[gender]) : (Math.random() < 0.6 ? NAMES.unisex : FRIENDS);
   const free = pool.filter(f => !taken.includes(f));
   return pick(free.length ? free : pool);
@@ -11052,6 +11052,7 @@ function relationshipsYear(a, prompted){
   growFamilyEstate();
   estatesYear(a);
   neighborYear(a, moments);
+  personalRivalYear(a, moments);
   // at most one family moment asks for a decision each year; the rest play out on their own
   const pri = moments.filter(m => m.priority);
   const shown = prompted || !moments.length ? null : pri.length ? pickWeighted(pri, m => m.w) : Math.random() < 0.75 ? pickWeighted(moments, m => m.w) : null;
@@ -11206,6 +11207,165 @@ function neighborYear(a, moments){
       {label:'Skip it', run:() => { pushEntry(state.age, `${n} skips the ${bp}.`, {}); }},
     ], fallback:() => {}});
   }
+}
+// ---- rivals: one person, for years at a time, who has to beat you at everything ----
+const rivalOn = () => !!(state.rival && state.rival.status === 'active');
+const RIVAL_FROM = {school:'at school', work:'at work', business:'in business'};
+function rivalStart(a, origin){
+  const gender = rollGender(), r = {name:freeName(gender), gender, origin, since:a, age:Math.max(6, a + (origin === 'school' ? rint(-1, 1) : rint(-5, 5))),
+    heat:rint(45, 60), w:0, l:0, from:RIVAL_FROM[origin], skill:rint(45, 75), status:'active'};
+  r.worth = a >= 18 ? Math.max(inflR(5000, 100), Math.round(Math.max(0, netWorth()) * (0.6 + Math.random() * 0.8))) : 0;
+  r.title = origin === 'work' && state.job ? state.job.title : origin === 'business' ? 'business owner' : null;
+  state.rival = r;
+  const n = state.name, rn = r.name;
+  pushEntry(a, origin === 'school' ? `${rn} transfers into ${n}'s class, and from the first week has to be better than ${n} at everything. A rivalry begins.`
+    : origin === 'work' ? `${rn}, a sharp new hire, is gunning for everything ${n} wants at work. A rivalry begins.`
+    : `${rn} opens a competing business across town and makes it personal. A rivalry begins.`, {});
+  return r;
+}
+function rivalEnd(a, how, text, delta){
+  const r = state.rival; if(!r) return;
+  r.status = how; r.until = a;
+  (state.rivalsPast = state.rivalsPast || []).push({name:r.name, since:r.since, until:a, w:r.w, l:r.l, end:how});
+  if(state.rivalsPast.length > 8) state.rivalsPast.shift();
+  state.rival = null; state.rivalGap = a;
+  if(text) pushEntry(a, text, delta || {});
+}
+// a head-to-head contest; your edge comes from the stat that matters
+function rivalContest(a, stat, what, winT, loseT){
+  const r = state.rival, mine = stat === 'worth' ? (netWorth() >= r.worth ? 70 : 35) : state.stats[stat];
+  const p = Math.max(0.15, Math.min(0.85, 0.5 + (mine - r.skill) / 80));
+  const won = Math.random() < p;
+  if(won){ r.w++; r.heat = clamp(r.heat + 3); r.skill = Math.min(95, r.skill + 1); }
+  else { r.l++; r.heat = clamp(r.heat + 5); }
+  pushEntry(a, (won ? winT : loseT).replace(/\{r\}/g, r.name).replace(/\{n\}/g, state.name).replace(/\{w\}/g, what), won ? {happy:3} : {happy:-2});
+  return won;
+}
+function personalRivalYear(a, moments){
+  const n = state.name;
+  if(!rivalOn()){
+    if(state.crime.prison || a < 10 || (state.rivalGap != null && a - state.rivalGap < 8) || state.seniorHome) return;
+    const ctx = state.edu.school && a <= 17 ? 'school' : state.business && !state.business.rival && Math.random() < 0.5 ? 'business' : state.job && !notCareer(state.job) && !['Military', 'Politics'].includes(state.job.track) ? 'work' : null;
+    if(ctx && Math.random() < (ctx === 'school' ? 0.04 : 0.03)) rivalStart(a, ctx);
+    return;
+  }
+  const r = state.rival, rn = r.name;
+  r.age++;
+  if(a >= 18 && r.age >= 18){ r.worth = Math.max(0, Math.round(r.worth * (1.03 + Math.random() * 0.08) + inflR(rint(2, 12) * 1000, 100))); }
+  if(state.crime.prison) return;
+  // where the rivalry lives now: school rivals grow up into comparisons from afar
+  if(r.origin === 'school' && a >= 18) r.origin = 'life';
+  if(r.origin === 'work' && (!state.job || notCareer(state.job))) r.origin = 'life';
+  if(r.origin === 'business' && !state.business) r.origin = 'life';
+  r.heat = clamp(r.heat - (r.origin === 'life' ? 5 : 2));
+  // the rival's own life goes on
+  if(r.age >= 70 && Math.random() < 0.02 + (r.age - 70) * 0.008){
+    addDeparted(rn, 'rival', r.age, false);
+    return rivalEnd(a, 'died', `${rn}, ${n}'s rival of ${a - r.since} years, dies at ${r.age}. ${r.heat >= 30 ? `${n} goes to the funeral and finds they miss the fight.` : `${n} sends flowers.`}`, {happy:-1});
+  }
+  if(r.heat <= 8 && a - r.since >= 4){
+    return rivalEnd(a, 'faded', `${n} realizes they haven't thought about ${rn} in years. The rivalry is over, and nobody won.`, {happy:1});
+  }
+  const roll = Math.random();
+  if(r.origin === 'school' && roll < 0.55){
+    const c = pick([
+      ['smarts', 'the top grade', '{n} beats {r} for {w} in class, and enjoys it more than they should.', '{r} edges out {n} for {w} in class, and makes sure everyone knows.'],
+      ['health', 'the race on field day', '{n} wins {w}, leaving {r} in the dust.', '{r} wins {w}, and {n} replays it all week.'],
+      ['looks', 'class president', '{n} beats {r} in the election for {w}.', '{r} beats {n} in the election for {w}.'],
+      ['smarts', 'the science fair', '{n} takes first at {w}, two places ahead of {r}.', '{r} takes first at {w}, and {n} comes second.'],
+    ]);
+    rivalContest(a, c[0], c[1], c[2], c[3]);
+  } else if(r.origin === 'work' && roll < 0.5){
+    rivalContest(a, 'smarts', 'the big account', '{n} lands {w} that {r} was sure was theirs.', '{r} lands {w} that {n} was chasing, and gloats in the break room.');
+  } else if(r.origin === 'business' && roll < 0.5 && state.business){
+    const b = state.business;
+    const won = rivalContest(a, 'smarts', 'a big contract', `${n}'s ${bizName(b)} wins {w} that {r}'s company bid on.`, `{r}'s company undercuts ${bizName(b)} and takes {w}.`);
+    b.value = Math.max(0, Math.round(b.value * (won ? 1.04 : 0.97)));
+  } else if(r.origin === 'life' && roll < 0.2){
+    const mine = netWorth(), ahead = mine >= r.worth;
+    const what = pick(r.age >= 50 ? ['at a reunion', 'in a holiday letter', 'online'] : ['online', 'at a wedding', 'through an old friend']);
+    pushEntry(a, ahead ? `${n} hears ${what} how ${rn} is doing, and quietly notes that they're doing better.` : `${n} hears ${what} that ${rn} is worth about ${fmt(r.worth)} now, and it stings.`, {happy: ahead ? 2 : -2});
+    r.heat = clamp(r.heat + 2);
+  }
+  // one decision, now and then
+  if(Math.random() < 0.3){
+    const k = pick(['talk', 'down', 'bet']);
+    if(k === 'talk') moments.push({w:1, prompt:`${n} hears that ${rn} has been talking them down behind their back.`, opts:[
+      {label:'Confront them', run:() => { if(Math.random() < 0.5){ r.heat = clamp(r.heat - 5); pushEntry(state.age, `${n} confronts ${rn}, who backs down and stops the talk.`, {happy:2}); } else { r.heat = clamp(r.heat + 10); pushEntry(state.age, `${n} confronts ${rn}, and it turns into a shouting match everyone hears about.`, {happy:-3}); } }},
+      {label:'Take the high road', run:() => { r.heat = clamp(r.heat - 8); pushEntry(state.age, `${n} lets ${rn}'s gossip go. It dies out on its own.`, {happy:-1}); }},
+      {label:'Return the favor', run:() => { r.heat = clamp(r.heat + 12); pushEntry(state.age, `${n} has a few things to say about ${rn} too. It feels good for about a day.`, {happy:1}); }},
+    ], fallback:() => { r.heat = clamp(r.heat + 2); }});
+    else if(k === 'down' && a >= 20 && (r.worth = Math.round(r.worth * 0.6)) >= 0) moments.push({w:1, prompt:`${rn} has hit hard times: ${pick(['a layoff', 'a messy divorce', 'a business that went under', 'a long illness'])}.`, opts:[
+      {label:'Reach out', run:() => { if(Math.random() < 0.55){ rivalPeace(state.age, `${n} reaches out to ${rn} when it matters. The rivalry ends there, and a friendship starts.`); } else { r.heat = clamp(r.heat - 10); pushEntry(state.age, `${n} reaches out to ${rn}, who is too proud to accept, but doesn't forget it.`, {happy:1}); } }},
+      {label:'Quietly enjoy it', run:() => { r.heat = clamp(r.heat + 4); pushEntry(state.age, `${n} hears about ${rn}'s bad luck and doesn't feel nearly as sorry as they should.`, {happy:2}); }},
+      {label:'Stay out of it', run:() => { r.heat = clamp(r.heat - 3); pushEntry(state.age, `${n} stays out of ${rn}'s troubles.`, {}); }},
+    ], fallback:() => {}});
+    else if(k === 'bet' && a >= 18){
+      const stake = inflR(rint(2, 10) * 100, 50), bet = pick([['finish a half marathon', 'health'], ['beat them at golf', 'health'], ['win the trivia night', 'smarts'], ['out-cook them at a chili contest', 'smarts'], ['get more people to their birthday party', 'looks']]);
+      if(canPay(stake)) moments.push({w:1, prompt:`${rn} bets ${n} ${fmt(stake)} they can't ${bet[0]}.`, opts:[
+        {label:`Take the bet (${fmt(stake)})`, run:() => { if(rivalContest(state.age, bet[1], 'the bet', '{n} wins {w}, and collects from {r} with a smile.', '{r} wins {w}, and {n} pays up.')) applyDelta({money:stake}); else pay(stake); }},
+        {label:'Not worth it', run:() => { r.heat = clamp(r.heat - 2); pushEntry(state.age, `${n} turns down ${rn}'s bet, and ${rn} calls them a coward.`, {happy:-1}); }},
+      ], fallback:() => {}});
+    }
+  }
+}
+// ending it on good terms: the rival becomes a friend
+function rivalPeace(a, text){
+  const r = state.rival; if(!r) return null;
+  const f = newRel('Friend', {name:r.name, gender:r.gender, age:r.age, closeness:rint(45, 55), origin:'as rivals'});
+  rivalEnd(a, 'friends', text, {happy:4});
+  state.rivalPeaceMade = true;
+  return f;
+}
+const RIVAL_ACTS = [
+  {key:'peace', label:'Offer a truce'},
+  {key:'show', label:'Show them up'},
+  {key:'check', label:'Look them up'},
+];
+function rivalActState(ac){
+  if(!rivalOn() || state.age < 10) return {ok:false};
+  if(state.crime.prison) return {ok:false, why:'not from prison'};
+  if(state.done['rival_' + ac.key]) return {ok:false, why:'done this year'};
+  if(ac.key === 'show' && state.age < 18) return {ok:false, why:'from age 18'};
+  return {ok:true};
+}
+function rivalAct(key){
+  const ac = RIVAL_ACTS.find(x => x.key === key);
+  if(!ac || !state.alive || !rivalActState(ac).ok) return;
+  state.done['rival_' + key] = true;
+  const r = state.rival, n = state.name, rn = r.name, a = state.age;
+  if(key === 'peace'){
+    if(Math.random() < Math.max(0.1, 0.75 - r.heat / 120)) rivalPeace(a, `${n} offers ${rn} a truce over coffee. They laugh about how long it's been going on, and agree to call it a draw.`);
+    else { r.heat = clamp(r.heat + 4); pushEntry(a, `${n} offers ${rn} a truce. ${rn} takes it as a sign of weakness.`, {happy:-2}); }
+  } else if(key === 'show'){
+    const ahead = netWorth() >= r.worth;
+    if(ahead){ r.w++; r.heat = clamp(r.heat + 6); pushEntry(a, `${n} makes sure ${rn} sees just how well things are going. ${rn} notices.`, {happy:3}); }
+    else { r.l++; r.heat = clamp(r.heat + 3); pushEntry(a, `${n} tries to show ${rn} up, and ${rn} answers with a photo from a far better vacation.`, {happy:-3}); }
+  } else if(key === 'check'){
+    pushEntry(a, `${n} looks ${rn} up${a >= 18 ? `: ${r.age >= 18 && r.worth ? 'worth about ' + fmt(r.worth) + ', ' : ''}${pick(['still in ' + placeName(state.place), 'still posting about every win', 'older and a little grayer, like everyone'])}` : `, and finds out what ${rn} got on the last test`}.`, {});
+  }
+  render();
+}
+// a long rivalry earns a line in the obituary
+function rivalObitText(a){
+  const r = state.rival;
+  if(!rivalOn() || a - r.since < 10) return '';
+  return ` Their rival of ${a - r.since} years, ${r.name}, ${r.w > r.l ? 'never did catch up' : r.w < r.l ? 'always seemed one step ahead' : 'finished all square'}.`;
+}
+function rivalHtml(){
+  const r = state.rival, past = state.rivalsPast || [];
+  if(!rivalOn() && !past.length) return '';
+  let h = '<div class="plabel">Your rival</div>';
+  if(rivalOn()){
+    const lab = r.heat >= 70 ? 'Bitter' : r.heat >= 40 ? 'Heated' : 'Cooling';
+    const btns = RIVAL_ACTS.map(ac => { const st = rivalActState(ac); return `<button onclick="rivalAct('${ac.key}')" ${st.ok ? '' : 'disabled'}>${ac.label}${st.why === 'done this year' ? ' ✓' : ''}</button>`; }).join('');
+    h += `<div class="invrow"><div class="itop"><span><b>${r.name}</b> <span class="tick">RIVAL ${(r.from || '').toUpperCase()} · age ${r.age}</span></span><span class="price">${lab}</span></div>` +
+      `<div class="owned">Rivals since you were ${r.since}. Head to head: you ${r.w}, ${r.name} ${r.l}.${state.age >= 18 && r.worth ? ' ' + r.name + ' is worth about ' + fmt(r.worth) + '.' : ''}</div>` +
+      `<div class="stat-track" style="margin:5px 0 2px"><div class="stat-fill" style="width:${r.heat}%;background:var(--red, #c0392b)"></div></div>` +
+      `<div class="btnrow-social">${btns}</div></div>`;
+  }
+  if(past.length) h += '<div class="invrow">' + past.slice().reverse().slice(0, 3).map(p => `<div class="owned">${p.name}, ages ${p.since} to ${p.until}: you ${p.w}, them ${p.l}. ${p.end === 'friends' ? 'Ended as friends.' : p.end === 'died' ? 'They passed away.' : 'It faded out.'}</div>`).join('') + '</div>';
+  return h;
 }
 // someone next door who would notice a break-in
 const nbrWatch = () => (state.neighbors || []).filter(x => x.closeness >= 55 && nbrHomeKey() === state.nbrKey).sort((p, q) => q.closeness - p.closeness)[0];
@@ -13545,6 +13705,7 @@ function socialPanelHtml(){
     if(list.length) h += '<div class="plabel">' + label + " (" + list.length + ")</div>" + list.map(relRow).join("");
   });
   h += neighborsHtml();
+  h += rivalHtml();
   h += lostTouchHtml();
   h += petsHtml() + inMemoryHtml();
   return h;
@@ -18274,7 +18435,7 @@ function perfHtml(j, track, rank){
 // a close, older coworker who looks out for you: better odds of promotion
 const mentorOf = () => state.job ? state.relationships.filter(r => r.type === 'Coworker' && r.closeness >= 70 && r.age >= state.age + 8).sort((p, q) => q.closeness - p.closeness)[0] || null : null;
 function promoChance(j, rank, boost){
-  return (mentorOf() ? 1.25 : 1) * (state.job && state.job.review === 'great' ? 1.15 : 1) * (rank.promo + state.stats.smarts/800 + (boost ? 0.2 : 0) + eduPromoBonus(j.track) + (hasMyTrait('Ambitious') ? 0.04 : 0) + (CAREER_FAME[j.track] && (TRACK_INFO[j.track] || {}).star ? state.fame.level / 600 : 0)) * (state.econ.recession ? 0.5 : 1);
+  return (mentorOf() ? 1.25 : 1) * (state.job && state.job.review === 'great' ? 1.15 : 1) * (rank.promo + state.stats.smarts/800 + (boost ? 0.2 : 0) + eduPromoBonus(j.track) + (hasMyTrait('Ambitious') ? 0.04 : 0) + (CAREER_FAME[j.track] && (TRACK_INFO[j.track] || {}).star ? state.fame.level / 600 : 0)) * (state.econ.recession ? 0.5 : 1) + (rivalOn() && state.rival.origin === 'work' ? 0.03 : 0);
 }
 // The chance (0-92%) that an application to this track's entry job succeeds; shown on the Career tab too.
 // losing a whistleblower lawsuit gets a person quietly blacklisted in their field for a few years
@@ -19595,7 +19756,7 @@ const SUBMENUS = {
   act:    [['do', 'Activities', /relax|health & fitness|friends & community|going out|treat yourself|^more$|community garden|self-defense/i], ['travel', 'Travel', /^travel/i], ['hobbies', 'Hobbies', /hobbies|try something new/i]],
   edu:    [['school', 'School', /keep learning|school life|campus life|how you're doing|college outlook|pen pal|reading challenge/i], ['record', 'Record', /education record/i], ['lang', 'Languages', /^languages/i], ['next', 'Next steps', /graduate school|education pays/i]],
   job:    [['work', 'My work', /performance|career ladder|work history/i], ['find', 'Find a job', /career tracks/i], ['mil', 'Military', /military service/i], ['gov', 'Politics', /government/i]],
-  soc:    [['social', 'Socialize', /needs attention|big birthdays|get together/i], ['family', 'Family', /^partner|^family|family line|in memory/i], ['friends', 'Friends', /^friends|^coworkers|professional network/i], ['nbrs', 'Neighbors', /^neighbors/i], ['pets', 'Pets', /pet/i]],
+  soc:    [['social', 'Socialize', /needs attention|big birthdays|get together/i], ['family', 'Family', /^partner|^family|family line|in memory/i], ['friends', 'Friends', /^friends|^coworkers|professional network|^your rival/i], ['nbrs', 'Neighbors', /^neighbors/i], ['pets', 'Pets', /pet/i]],
   bank:   [['overview', 'Overview', null], ['debt', 'Debt', /your debt/i], ['save', 'Saving', /emergency fund|^savings|auto-save|certificates|retirement|college fund/i], ['credit', 'Borrowing', /credit|^loans|debt relief/i], ['protect', 'Protect', /insurance|estate planning|giving|trust/i]],
   inv:    [['mine', 'My portfolio', /^the market|your performance|where this could go|your portfolio|your holdings|portfolio checkup|open orders|ready-made|^auto-invest/i], ['market', 'Buy & sell', /^sort$|world outlook|market news|^show$|investment club/i], ['angel', 'Startups', /angel/i]],
   ast:    [['home', 'Property', /what you own|your city|where you live|real estate/i], ['license', 'License', /driver's license/i], ['mine', 'My things', /your things|car sharing|valuables cover/i], ['shop', 'Shop', /^(homes|vehicles|jewelry|collectibles)/i]],
@@ -20154,7 +20315,7 @@ function die(cause){
     : ['peacefully, in their sleep', state.relationships.some(r => ['Spouse', 'Partner', 'Child', 'Sibling'].includes(r.type)) ? 'surrounded by family' : 'quietly, after a long life','after a remarkably long and full life'];
   const how = pick(causes);
   state.obit = {title: `${state.name}'s record closes at ${state.age}${state.generation > 1 ? ' (generation ' + state.generation + ')' : ''}`,
-    text: `They passed ${how}${a >= 90 && !/long/.test(how) ? ', having lived to a remarkable age' : ''}.${placeLifeText()}${state.fame.peak >= 50 ? (state.fame.peak >= 70 ? ' Fans around the world mourn ' + (state.fame.peak >= 90 ? 'an icon' : 'a superstar') : ' Fans mourn a familiar face') + (state.fame.awards.length ? ' with ' + state.fame.awards.length + ' major award' + (state.fame.awards.length > 1 ? 's' : '') : '') + '.' : ''} Final net worth: ${fmt(netWorth())} (about ${fmt(netWorth() / state.econ.cumInflation)} in today's money). ${legacyText()} Health: ${state.stats.health}, Happiness: ${state.stats.happy}.`};
+    text: `They passed ${how}${a >= 90 && !/long/.test(how) ? ', having lived to a remarkable age' : ''}.${placeLifeText()}${state.fame.peak >= 50 ? (state.fame.peak >= 70 ? ' Fans around the world mourn ' + (state.fame.peak >= 90 ? 'an icon' : 'a superstar') : ' Fans mourn a familiar face') + (state.fame.awards.length ? ' with ' + state.fame.awards.length + ' major award' + (state.fame.awards.length > 1 ? 's' : '') : '') + '.' : ''}${rivalObitText(a)} Final net worth: ${fmt(netWorth())} (about ${fmt(netWorth() / state.econ.cumInflation)} in today's money). ${legacyText()} Health: ${state.stats.health}, Happiness: ${state.stats.happy}.`};
   document.getElementById('choices').innerHTML = '';
   try{ achOnDeath(); } catch(e){}
   showGameOver();
@@ -22794,6 +22955,8 @@ const ACHIEVEMENTS = [
   {k:'nomad', cat:'Life', icon:'🧳', tier:'silver', name:'Nomad', desc:'Live in five different cities', test:() => new Set(placesLived()).size >= 5},
   {k:'coast', cat:'Life', icon:'🗺️', tier:'bronze', name:'Coast to Coast', desc:'Live in New York and in Los Angeles or San Francisco', test:() => { const L = placesLived(); return L.includes('newyork') && (L.includes('losangeles') || L.includes('sanfrancisco')); }},
   {k:'headhunted', cat:'Career', icon:'📨', tier:'bronze', name:'Headhunted', desc:'Take a job offer from another city', test:() => (state.headhunted || 0) >= 1},
+  {k:'rivalwin', cat:'Family', icon:'🥊', tier:'silver', name:'Worthy Opponent', desc:'Beat your rival 10 times', test:() => !!state.rival && state.rival.w >= 10},
+  {k:'rivalpeace', cat:'Family', icon:'🕊️', tier:'bronze', name:'Old Enemies', desc:'Make peace with a rival', test:() => !!state.rivalPeaceMade},
   {k:'ldlove', cat:'Family', icon:'💌', tier:'silver', name:'Worth the Miles', desc:'Make a long-distance relationship work', test:() => !!state.ldWin},
   {k:'hometownhero', cat:'Fame', icon:'🗝️', tier:'gold', name:'Hometown Hero', desc:'Be honored by your hometown', test:() => state.honoredAge != null},
   {k:'rooted', cat:'Life', icon:'🌳', tier:'silver', name:'Deep Roots', desc:'Reach 70 without ever leaving your hometown', test:() => state.age >= 70 && new Set(placesLived()).size === 1},
@@ -23050,15 +23213,12 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2028-01-neighbors', title:'The neighbors update', date:'December 2026', groups:[
-  ['New: neighbors',[
-    ['🏘️', 'Once you move out, you get neighbors: two or three people next door, across the hall or down the street, each with their own personality. Friendly, nosy, noisy, elderly, a young family, the handy one, or the one who keeps to themselves.'],
-    ['🚪', 'Move to a new city, buy a house or go back to renting, and you meet a new set of neighbors. Over the years they move away, new people move in, and the oldest ones pass on.'],
-    ['🤝', 'Find them in the People tab. Chat, bring something over, invite them to dinner, ask a favor once you are on good terms, or complain about the noise. A neighbor you grow close to can become a real friend.'],
-    ['🎉', 'Neighbors bring their own decisions: late-night parties, an elderly neighbor who needs help, pet-sitting, a fence dispute, or a block party. A neighbor who looks out for you can scare off a burglar.'],
-  ]],
-  ['Fixes',[
-    ['✏️', 'Text fixes: a new job no longer says "Firefighter in Firefighting", and the coding bootcamp line reads naturally.'],
+const UPDATE_NOTES = {id:'2028-02-rivals', title:'The rivals update', date:'December 2026', groups:[
+  ['New: rivals',[
+    ['🥊', 'Someone may decide they have to beat you: a classmate who transfers in, a sharp new hire at work, or a competitor who opens across town. One rival at a time, and they can stick around for years.'],
+    ['🏆', 'Rivals compete with you for top grades, field day, class president, big accounts and contracts. Your stats decide who wins, and the head-to-head score is kept. A work rivalry pushes you a little harder toward promotions.'],
+    ['💬', 'They bring decisions: gossip behind your back, bets on who can do better, and hard times where you can reach out or quietly enjoy it. Find your rival in the Friends section of the People tab, where you can offer a truce, show them up, or look them up.'],
+    ['🕊️', 'Rivalries can fade, end in friendship, or last a lifetime and make it into your obituary. Two new achievements: Worthy Opponent and Old Enemies.'],
   ]],
 ]};
 function whatsNewHtml(){
