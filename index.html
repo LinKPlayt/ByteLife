@@ -1424,7 +1424,7 @@ function startLife(heir, randomNow){
 // ---------- Saving: the record survives closing the app ----------
 const SAVE_KEY = "ledger-save-v1";
 let saveTimer = null, yearStart = null;
-const serialize = () => JSON.stringify(state, (k, v) => (k === "recent" || k === "evTarget") ? undefined : v);
+const serialize = () => JSON.stringify(state, (k, v) => (k === "recent" || k === "evTarget" || k === "invSold") ? undefined : v);
 function saveGame(){
   clearTimeout(saveTimer); saveTimer = null;
   if(!state) return;
@@ -1588,7 +1588,12 @@ function ensureCash(amount){
   if(state.money < amount && state.savings > 0){ const m = Math.min(state.savings, amount - state.money); state.money += m; state.savings -= m; }
   return amount <= 0 || state.money >= amount;          // nothing to pay is always affordable, even while overdrawn
 }
-function coverOverdraft(){ if(state.money < 0) ensureCash(0); }
+let coveringOverdraft = false;
+function coverOverdraft(){
+  if(state.money < 0) ensureCash(0);
+  // an adult who is still short sells investments to cover it, as the year-end books would
+  if(state.money < 0 && state.age >= 18 && !coveringOverdraft && state.portfolio && Object.keys(state.portfolio).length){ coveringOverdraft = true; try{ coverWithInvestments(state.age); } finally { coveringOverdraft = false; } }
+}
 
 function pushEntry(age, text, delta){
   if(typeof text === 'string') text = text.replace(/(D\.C|\bCo|\bInc|\bJr|\bSr)\.\.(?!\.)/g, '$1.');     // a sentence that ends on "D.C." or "Brewing Co." keeps one period
@@ -3258,7 +3263,7 @@ const COND = {
   social:()=>state.social.account && state.social.followers >= 50,
   hobby:()=>Object.keys(state.hobbies).some(k => state.hobbies[k].level >= 20),
   retired:()=>!!state.retired,
-  healthy:()=>state.stats.health >= 70, unwell:()=>state.stats.health <= 40, heavy:()=>avatarLooks(state).build === 'heavy',
+  healthy:()=>state.stats.health >= 70, clearhealth:()=>state.stats.health >= 60 && !H().conditions.some(c => c.known && CONDITIONS[c.key].kind !== 'acute'), unwell:()=>state.stats.health <= 40, heavy:()=>avatarLooks(state).build === 'heavy',
   lonely:()=>state.stats.happy <= 35, thriving:()=>state.stats.happy >= 75,
   celeb:()=>!!state.fame && state.fame.level >= 20, famous:()=>!!state.fame && state.fame.level >= 45, nepo:()=>!!state.fame && state.fame.inherited >= 15,
   goodlooking:()=>state.stats.looks >= 72, unknown:()=>!state.fame || state.fame.level < 10,
@@ -3486,7 +3491,7 @@ const BANK = [
   // ===== middle age 46-64 =====
   E(46,64,"{n} needs reading glasses for the first time",[["and chooses a pair with real style",{looks:1,happy:1,money:-180}],["and keeps losing them everywhere",{happy:-2,money:-180}]]),
   E(46,64,"{n} spots a first gray hair",[["and decides to embrace it",{happy:2,looks:1}],["and starts a long relationship with hair dye",{looks:1,money:-200}]]),
-  E(46,64,"{n} gets a clean bill of health at the annual checkup",[["and celebrates with a long walk",{health:3,happy:4}]]),
+  E(46,64,"{n} gets a clean bill of health at the annual checkup",[["and celebrates with a long walk",{health:3,happy:4}]],"clearhealth"),
   E(46,64,"{n} takes up golf",[["and slowly gets less terrible at it",{happy:6,health:2,money:-500}],["and decides it is mostly a walk in nature",{happy:3,health:2,money:-500}]]),
   E(46,64,"{n} makes an impulse purchase to chase a lost youth",[["and enjoys every minute of it",{happy:6,money:-3000}],["and regrets it by the weekend",{happy:-3,money:-3000}]],"afford"),
   E(46,64,"{n} twists a knee on a hike",[["and rests it back into shape",{health:-3}],["and ends up in physical therapy",{health:-6,money:-700}]]),
@@ -3569,7 +3574,7 @@ const BANK = [
   // ===== business =====
   E(21,100,"a big client signs on with {n}'s business",[["and the whole team celebrates",{biz:8,money:2000,happy:7}]],"biz"),
   E(21,100,"a key employee quits {n}'s business",[["and the team scrambles to cover",{biz:-6,happy:-4}]],"biz"),
-  E(21,100,"a rival opens down the street from {n}'s business",[["and {n} fights back with sharper service",{biz:-2,smarts:2}],["and loses a few regulars",{biz:-5,happy:-3}]],"biz"),
+  E(21,100,"a rival opens down the street from {n}'s business",[["and {n} fights back with sharper service",{biz:-2,smarts:2}],["and the business loses a few regulars",{biz:-5,happy:-3}]],"biz"),
   E(21,100,"{n}'s business gets glowing press",[["and the phones barely stop ringing",{biz:7,happy:6}]],"biz",0.7),
   E(21,100,"supply costs spike for {n}'s business",[["and squeezes the margins for a season",{money:-1500,biz:-3,happy:-3}]],"biz"),
   E(21,100,"one of {n}'s products unexpectedly goes viral",[["and orders flood in",{biz:12,money:2500,happy:8}]],"biz",0.4),
@@ -3610,7 +3615,7 @@ const BANK = [
   E(12,110,"{n} splurges on better gear for a favorite hobby",[["and it makes all the difference",{happy:5,smarts:1,money:-250}]],"hobby"),
   // ===== money situations =====
   E(30,110,"{n} considers giving to a cause they care about",[["and donates generously",{money:-3000,happy:8}]],"rich",0.7),
-  E(20,110,"a scammer targets {n}",[["and {n} spots the con right away",{smarts:2}],["and gets taken for a few thousand",{money:-2500,happy:-5,credit:-4}]],"rich"),
+  E(20,110,"a scammer targets {n}",[["and {n} spots the con right away",{smarts:2}],["and {n} gets taken for a few thousand",{money:-2500,happy:-5,credit:-4}]],"rich"),
   E(18,110,"a friend treats {n} to dinner when money is tight",[["and it is a much-needed lift",{happy:4,friends:3}]],"poor"),
   E(18,70,"{n} picks up extra shifts to catch up on bills",[["and slowly digs out",{money:600,health:-2}]],"poor"),
   E(22,110,"{n} compares savings rates and switches banks",[["and earns a little more each year",{money:150,smarts:2}]],"saver"),
@@ -12562,8 +12567,9 @@ function toggleSocMenu(m){ state.socMenu = state.socMenu === m ? null : m; rende
 
 // ---- children grow up: school, work, marriage, and grandchildren ----
 function grandkidsOf(r){ return state.relationships.filter(g => g.type === "Grandchild" && g.parentId === r.id); }
-function canPay(c){ return state.money + state.savings >= c; }
-function pay(c){ ensureCash(c); state.money -= c; }
+// cash and savings first; investments count too, and are sold as needed to cover the rest
+function canPay(c){ return state.money + state.savings + (state.age >= 18 ? portfolioValue() : 0) >= c; }
+function pay(c){ ensureCash(c); state.money -= c; coverOverdraft(); }
 function relJobTitle(r){ return r.job ? CAREERS[r.job.track][r.job.rank].title : ""; }
 function lifeBits(r){
   const b = [];
@@ -12673,11 +12679,15 @@ function childYear(r, a, moments){
 function careCost(){ return inflR(24000, 500); }
 function parentYear(r, a, moments){
   const n = state.name;
-  if(r.care === "home") applyDelta({money: -careCost()});
+  if(r.care === "home"){                 // the bill comes every year; when it can't be paid, the parent moves to a state-funded home
+    const c = careCost();
+    if(state.bankrupt || !canPay(c)){ r.care = "other"; bump(r, -6); pushEntry(a, `${n} can't keep paying for ${r.name}'s care home, and ${r.name} moves to a state-funded one.`, {happy:-5}); }
+    else { pay(c); if(r.careBill == null || a - r.careBill >= 5){ r.careBill = a; pushEntry(a, `${r.name}'s care home costs ${n} ${fmt(c)} a year.`, {}); } }
+  }
   if(r.care === "you"){ applyDelta({happy:-1}); bump(r, 2); }
   if(r.age >= 78 && !r.care && state.age >= 18 && Math.random() < 0.18){
     const c = careCost(), sib = hasRel("Sibling"), opts = [];
-    if(canPay(c)) opts.push({label:`Pay for a care home (${fmt(c)} a year)`, run:() => { r.care = "home"; bump(r, 8); pushEntry(state.age, `${n} moves ${r.name} into a good care home.`, {money:-c}); }});
+    if(canPay(c)) opts.push({label:`Pay for a care home (${fmt(c)} a year)`, run:() => { r.care = "home"; r.careBill = state.age; bump(r, 8); pushEntry(state.age, `${n} moves ${r.name} into a good care home, at ${fmt(c)} a year.`, {money:-c}); }});
     opts.push({label:`Move ${r.name} in`, run:() => { r.care = "you"; r.livingTogether = true; bump(r, 15); pushEntry(state.age, `${n} moves ${r.name} into their home to look after them.`, {happy:-3}); }});
     opts.push({label: sib ? "Leave it to your siblings" : "Leave them to manage", run:() => { r.care = "other"; bump(r, sib ? -12 : -18); bondDelta(["Sibling"], -6); pushEntry(state.age, `${n} leaves ${r.name}'s care to ${sib ? "the rest of the family" : "chance"}.`, {happy:-2}); }});
     moments.push({w:3, prompt:`${r.name} can no longer live alone. What does ${n} do?`, opts});
@@ -13454,6 +13464,11 @@ function checkup(silent){
     if(s < 45 && (H().warned == null || a - H().warned >= 8 || H().warnWhy !== why)){ H().warned = a; H().warnWhy = why;
       pushEntry(a, `The doctor finds nothing new, but warns that ${state.name}'s overall health is poor${bad.length ? ' (' + why + ')' : ''} and that it will take steady effort to build back up.`, {}); }
     else if(s < 45) pushEntry(a, freshLine('checkupPoor', ["Nothing new turns up at {n}'s checkup, though their health is still far from good.", "{n}'s checkup finds nothing new. The doctor's advice hasn't changed: their health needs work.", "The doctor has nothing new to report, and gently reminds {n} that their health is still poor."]).replace('{n}', state.name), {});
+    else if(H().conditions.some(c => c.known && CONDITIONS[c.key].kind !== 'acute')){   // nothing new, but a known long-term illness is not "all clear"
+      const k = H().conditions.find(c => c.known && CONDITIONS[c.key].kind !== 'acute'), what = condLabel(k).replace(/^(the|an?) /, '');
+      pushEntry(a, freshLine('checkupKnown', [`Nothing new turns up at {n}'s checkup, and the doctor keeps an eye on their ${what}.`, `{n}'s checkup finds nothing new beyond the ${what} they already know about.`, `{n}'s checkup shows the ${what} holding steady.`,
+        k.treated ? `The doctor says {n}'s ${what} is well under control.` : CONDITIONS[k.key].treat ? `The doctor reminds {n} that their ${what} still needs treatment.` : `The doctor tells {n} to keep watching their ${what}.`]).replace('{n}', state.name), {});
+    }
     else pushEntry(a, freshLine('checkup', lines).replace('{n}', state.name), {happy:1});
   }
   return found;
@@ -13572,7 +13587,7 @@ function healthYear(a, canPrompt){
     }
     if(c.treated && d.yearly){
       const cost = medCost(d.cost);
-      if(ensureCash(cost)) state.money -= cost;
+      if(ensureCash(cost) || state.money + portfolioValue() >= cost) state.money -= cost;   // investments are sold at year end to cover it
       else { c.treated = false; pushEntry(a, `${n} can't afford ${d.treat} any more and has to stop.`, {happy:-3}); }
     }
     // chronic illness wears health down slowly rather than every single year, so decades of it don't compound
@@ -15808,7 +15823,11 @@ function coverWithInvestments(a){
     const per = m.price * (1 - FEE[instrType(k)]), need = Math.min(units, -state.money / per * 1.001);     // only as much as covers the gap
     const before = state.money; execSell(k, need); sold += state.money - before;
   }
-  if(sold > 0) pushEntry(a, `${state.name} sells ${fmt(sold)} of investments to cover bills.`, {happy:-2});
+  if(sold <= 0) return;
+  const last = state.invSold, e = last && last.age === a && state.log.includes(last.entry) ? last.entry : null;   // one line a year, with the running total
+  if(e){ last.amt += sold; e.text = `${state.name} sells ${fmt(last.amt)} of investments to cover bills.`; return; }
+  pushEntry(a, `${state.name} sells ${fmt(sold)} of investments to cover bills.`, {happy:-2});
+  state.invSold = {age:a, amt:sold, entry:state.log[state.log.length - 1]};
 }
 // Deep in the red, luxuries go first: planes, boats and other extras, then spare property. The home you live in and one everyday car stay.
 function coverWithAssets(a){
@@ -17708,7 +17727,7 @@ const ACT_ALTS = {
   read:[n => `${n} reads a novel cover to cover in one sitting.`, n => `${n} works through a stack of library books.`, n => `${n} gets hooked on a new book series.`],
   play:[(n, a) => a < 13 ? `${n} builds a fort in the backyard and defends it all afternoon.` : `${n} spends a long afternoon outdoors.`, (n, a) => a < 13 ? `${n} stays outside until the streetlights come on.` : `${n} gets out of the house and into the fresh air.`],
   friends:[n => `${n} and their friends spend the whole day together.`, n => `${n} catches up with friends over a long afternoon.`],
-  sport:[n => `${n} plays a pickup game at the park until it gets dark.`, n => `${n} joins a game and plays harder than anyone.`],
+  sport:[n => `${n} plays a pickup game at the park until it gets dark.`, n => `${n} joins a pickup basketball game and plays harder than anyone.`],
   volunteer:[n => `${n} spends a weekend helping at a food bank.`, n => `${n} helps clean up a local park.`, n => `${n} reads to kids at the library.`],
   gym:[n => `${n} lifts heavier than ever at the gym.`, n => `${n} grinds through a tough workout.`],
   clothes:[n => `${n} picks out a few new outfits.`, n => `${n} refreshes their wardrobe for the season.`],
@@ -17763,7 +17782,7 @@ function doActivity(i){
   const extra = [];                // side events, kept apart so a combined line can tell them too
   if(x.key === 'gamble'){
     if(Math.random() < 0.45){ delta = {money:inflR(400,10), happy:6}; text += ' and walks out a winner.'; }
-    else { delta = {money:-inflR(200,10), happy:-4}; text += ' and loses it all.'; }
+    else { const lost = inflR(200,10); delta = {money:-lost, happy:-4}; text += ` and goes home ${fmt(lost)} lighter.`; }
   } else if(x.key === 'surgery'){
     delta = {money:-actCost(x)};
     if(Math.random() < 0.85){ delta.looks = rint(8, 14); delta.happy = 5; text += ' and loves the result.'; }
@@ -20208,7 +20227,7 @@ const CHAINS = {
       const roll = Math.random(), good = 0.45 + r.closeness / 250 + ((r.traits || []).includes('Loyal') ? 0.1 : 0);
       if(roll < 0.15){
         const back = Math.round(amt * rint(3, 8));
-        pushEntry(a, `${r.name} used ${state.name}'s loan to start a small business, and it worked. They insist on paying back ${fmt(back)}.`, {money: back, happy:10});
+        pushEntry(a, `${r.name} put ${state.name}'s loan into a small business, and it took off. They insist on paying back ${fmt(back)}.`, {money: back, happy:10});
         bump(r, 15); return endThread(th, `${r.name} turned the loan into a business and paid back ${fmt(back)}`, 'good');
       }
       if(roll < 0.15 + good * 0.85){
@@ -22813,18 +22832,15 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-11-shipshape', title:'The shipshape update', date:'December 2026', groups:[
+const UPDATE_NOTES = {id:'2027-12-carebill', title:'The care bill update', date:'December 2026', groups:[
   ['Improvements',[
-    ['⚓', 'Navy, Air Force and Marine careers now use their own ranks in promotions and daily life, so a sailor makes Petty Officer instead of Corporal. Service injuries read as training accidents.'],
-    ['🎖️', 'A veteran who retires again from a civilian job is told the new pension comes on top of their military pension. Both keep paying.'],
-    ['🗺️', 'Road trips, long weekends and other getaways now name a real city on the map, never the one you live in. Working abroad is a six-month posting, and a "fresh start" is a month away from home.'],
-    ['🏋️', 'Hobbies read naturally: "takes up weightlifting" or "gets good at car restoration" instead of "the gym" or "cars", and each skill level gets its own wording.'],
-    ['🎰', 'The beginner\'s-luck casino night only happens if you\'ve never been to a casino before.'],
+    ['🏥', "A parent's care home bill now shows up in the log, and if you can't keep paying it, your parent moves to a state-funded home instead of the bill quietly draining you into bankruptcy."],
+    ['📈', 'Money in investments now counts toward what you can afford. When cash and savings run short, investments are sold to cover the rest, with one line a year showing the total sold.'],
+    ['💊', "Ongoing treatment no longer stops for lack of money while you have investments to sell."],
+    ['🩺', 'Checkups no longer call you "all clear" while you live with a long-term illness. The doctor mentions it, and says whether it is under control.'],
   ]],
   ['Fixes',[
-    ['🧳', 'A move with one child now says that child changes schools in one sentence, instead of "the kids" and then their name.'],
-    ['📜', 'Obituaries for people who lived in many places name the first and last homes and count the rest instead of listing them all.'],
-    ['✏️', 'Text fixes: no double period after names like "Brewing Co.", and meeting someone at a concert or service no longer strings "and" twice.'],
+    ['✏️', 'Text fixes: a rival business no longer "loses a few regulars" when you do, a scammer no longer "gets taken", losing at the casino says how much, and a friend who turns your loan into a business says it took off.'],
   ]],
 ]};
 function whatsNewHtml(){
