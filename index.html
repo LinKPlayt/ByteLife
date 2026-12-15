@@ -3177,7 +3177,7 @@ const CHOICE_EVENTS = [
   // ---- neighbors, community and conscience ----
   [18,80,n=>`${n}'s new neighbor plays loud music every night.`,
     {label:'Knock and ask nicely', risk:0.6, win:{happy:4,friends:2}, lose:{happy:-3}, winText:'They turn it down and invite {n} to the next party.', loseText:'Nothing changes.'},
-    {label:'Call the landlord or the police', delta:{happy:1}}],
+    {label:'Call the landlord or the police', delta:{happy:1}}, 'nonbr'],
   [18,80,n=>`${n} sees a coworker stealing from work.`,
     {label:'Report it', delta:{happy:1,friends:-3}},
     {label:'Talk to them privately', risk:0.6, win:{happy:4,friends:3}, lose:{happy:-4}, winText:'They put it back and thank {n}.', loseText:'They deny it and avoid {n} for months.'},'job',1,
@@ -3249,6 +3249,7 @@ const inTrack = (t, minRank) => !!(state.job && state.job.track === t && state.j
 const worldHas = k => !!(state.world && (state.world.events || []).some(e => e.key === k));
 const hasRel = (...types) => state.relationships.some(r => types.includes(r.type));
 const COND = {
+  nonbr:()=>!nbrActive(),
   job:()=>!!state.job && !['Military', 'Politics'].includes(state.job.track), school:()=>!!state.edu.school, college:()=>!!state.edu.program && ['college','community'].includes(state.edu.program.kind),
   poor:()=>state.money < 0, rich:()=>state.money > infl(20000), saver:()=>state.savings >= infl(5000),
   afford:()=>state.money + state.savings >= infl(15000), indebted:()=>totalDebt() > infl(5000),
@@ -3563,7 +3564,7 @@ const BANK = [
   // ===== home =====
   E(25,110,"a pipe bursts at {n}'s place",[["and the damage is caught quickly",{money:-500,happy:-3}],["and the repair is a nightmare",{money:-2200,happy:-6}]],"home"),
   E(25,110,"a storm rips through {n}'s neighborhood",[["and {n}'s house comes through untouched",{happy:1}],["and the roof needs serious repairs",{money:-1800,happy:-5}]],"home"),
-  E(25,110,"{n}'s neighbors throw a block party",[["and {n} makes some new friends",{happy:6,friends:4}]],"home"),
+  E(25,110,"{n}'s neighbors throw a block party",[["and {n} makes some new friends",{happy:6,friends:4}]],"home&nonbr"),
   E(28,110,"{n} renovates the kitchen",[["and it turns out beautifully",{happy:7,money:-4000}],["and runs over budget and over schedule",{happy:-3,money:-6000}]],"home&afford"),
   E(25,110,"{n}'s home value jumps after the neighborhood takes off",[["and it is a quiet source of pride",{happy:4}]],"home",0.6),
   E(25,110,"{n} spends a weekend fixing up the yard",[["and loves the result",{happy:5,health:2}]],"home"),
@@ -3985,7 +3986,7 @@ CHOICE_EVENTS.push(
     {label:'Make an excuse', delta:{friends:-5}}, 'friends'],
   [30,80,n=>`Neighbors are organizing a block party.`,
     {label:'Host the grill', delta:{happy:6,friends:4,money:-150}},
-    {label:'Attend briefly', delta:{happy:2}}, 'home'],
+    {label:'Attend briefly', delta:{happy:2}}, 'home&nonbr'],
   [25,50,n=>`A friend wants to set ${n} up on a blind date.`,
     {label:'Go for it', delta:{happy:4,smarts:1}},
     {label:'Pass', delta:{happy:-1}}, 'single'],
@@ -10949,7 +10950,7 @@ const REL_WORDS = {Child:['daughter','son'], Sibling:['sister','brother'], Spous
 function relLabel(r){ const w = REL_WORDS[r.type]; return w && r.gender === 'female' ? w[0] : w && r.gender === 'male' ? w[1] : r.type.toLowerCase(); }
 // a name that fits the person's gender, and that nobody else in the family already has
 function freeName(gender){
-  const taken = [state.name].concat(state.relationships.map(x => x.name), state.relationships.filter(x => x.spouse).map(x => x.spouse.name), (state.departed || []).filter(d => !d.pet).map(d => d.name));
+  const taken = [state.name].concat(state.relationships.map(x => x.name), state.relationships.filter(x => x.spouse).map(x => x.spouse.name), (state.departed || []).filter(d => !d.pet).map(d => d.name), (state.neighbors || []).map(x => x.name));
   const pool = gender === 'female' || gender === 'male' ? (Math.random() < 0.15 ? NAMES.unisex : NAMES[gender]) : (Math.random() < 0.6 ? NAMES.unisex : FRIENDS);
   const free = pool.filter(f => !taken.includes(f));
   return pick(free.length ? free : pool);
@@ -11050,12 +11051,224 @@ function relationshipsYear(a, prompted){
   if(lift) applyDelta({happy: lift});
   growFamilyEstate();
   estatesYear(a);
+  neighborYear(a, moments);
   // at most one family moment asks for a decision each year; the rest play out on their own
   const pri = moments.filter(m => m.priority);
   const shown = prompted || !moments.length ? null : pri.length ? pickWeighted(pri, m => m.w) : Math.random() < 0.75 ? pickWeighted(moments, m => m.w) : null;
   moments.forEach(m => { if(m !== shown && m.fallback) m.fallback(); });
   if(shown){ presentCustom(shown.prompt, shown.opts); return true; }
   return false;
+}
+// ---- neighbors: the people next door, who change whenever you move ----
+const NBR_KINDS = {
+  friendly:{fresh:'seems friendly', label:'Friendly', w:4, who:'is always up for a chat', drift:1},
+  nosy:{fresh:'wants to know everything about everyone', label:'Nosy', w:2, who:'notices everything on the street', drift:0},
+  noisy:{fresh:'turns out to love loud music', label:'Noisy', w:2, who:'plays music late into the night', drift:-1},
+  elderly:{fresh:'is retired and glad of the company', label:'Elderly', w:2, who:'has lived there for decades', drift:0},
+  family:{fresh:'arrives with three kids under ten', label:'Young family', w:3, who:'has three kids under ten', drift:0},
+  handy:{fresh:'shows up with a truck full of tools', label:'Handy', w:2, who:'owns every tool there is', drift:0},
+  private:{fresh:'keeps to themselves', label:'Private', w:2, who:'keeps to themselves', drift:-1},
+};
+// where you live now; a new key means new neighbors. null while there are none to have (a kid at home, prison, senior living)
+function nbrHomeKey(){
+  if(!state || state.age < 18 || !state.movedOut || state.seniorHome || state.crime.prison) return null;
+  const own = state.assets.find(x => x.category === 'Homes' && !x.rental);
+  return state.place + '|' + (own ? own.id : state.sharing ? 'share' : 'rent');
+}
+const nbrOwn = () => (state.nbrKey || '').split('|')[1] !== 'rent' && (state.nbrKey || '').split('|')[1] !== 'share';
+function nbrSpots(){ return nbrOwn() ? ['next door', 'across the street', 'two doors down'] : ['across the hall', 'downstairs', 'upstairs']; }
+function makeNeighbor(where){
+  const have = (state.neighbors || []).map(x => x.kind);
+  let kind = pickWeighted(Object.keys(NBR_KINDS), k => NBR_KINDS[k].w);
+  for(let i = 0; i < 4 && have.includes(kind); i++) kind = pickWeighted(Object.keys(NBR_KINDS), k => NBR_KINDS[k].w);   // a street of different people
+  const gender = rollGender();
+  const taken = (state.neighbors || []).map(x => x.name);
+  let name = freeName(gender); for(let i = 0; i < 6 && taken.includes(name); i++) name = freeName(gender);
+  const age = kind === 'elderly' ? rint(70, 86) : kind === 'family' ? rint(28, 42) : kind === 'noisy' ? rint(20, 34) : rint(24, 66);
+  state.nbrSeq = (state.nbrSeq || 0) + 1;
+  return {id:'n' + state.nbrSeq, name, gender, age, kind, where, closeness:rint(25, 45), since:state.age};
+}
+const nbrWho = x => nbrOwn() ? NBR_KINDS[x.kind].who : NBR_KINDS[x.kind].who.replace('on the street', 'in the building');
+const nbrDesc = x => `${x.name} ${x.where}, who ${nbrWho(x)}`;
+function settleNeighbors(a){
+  const p = placeOf(state.place), own = nbrOwn();
+  const cnt = p.kind === 'rural' || p.kind === 'town' ? rint(1, 2) : p.kind === 'big' && !own ? 3 : rint(2, 3);
+  const spots = nbrSpots();
+  state.neighbors = [];
+  for(let i = 0; i < cnt; i++) state.neighbors.push(makeNeighbor(spots[i]));
+  pushEntry(a, `${state.name} meets the new neighbors: ${andList(state.neighbors.map(nbrDesc))}.`, {});
+}
+const nbrActive = () => !!nbrHomeKey() && nbrHomeKey() === state.nbrKey && (state.neighbors || []).length > 0;
+const findNbr = id => (state.neighbors || []).find(x => x.id === id);
+const nbrFriend = x => x.friendId && state.relationships.find(r => r.id === x.friendId);
+function nbrBump(x, d){ x.closeness = clamp(Math.round(x.closeness + d)); const fr = nbrFriend(x); if(fr){ bump(fr, d); x.closeness = fr.closeness; } }   // a neighbor who is also a friend shares one bond
+// a neighbor becomes a real friend
+function nbrToFriend(x, a){
+  if(nbrFriend(x)) return null;
+  const r = newRel('Friend', {name:x.name, gender:x.gender, age:x.age, closeness:Math.max(55, x.closeness - 10), origin:'as neighbors'});
+  x.friendId = r.id;
+  return r;
+}
+function nbrLeave(x, a, text, delta){
+  state.neighbors = state.neighbors.filter(y => y.id !== x.id);
+  const nx = makeNeighbor(x.where);
+  state.neighbors.push(nx);
+  pushEntry(a, `${text} Before long, ${nx.name} moves in ${x.where}, and ${NBR_KINDS[nx.kind].fresh}.`, delta || {});
+}
+function neighborYear(a, moments){
+  const key = nbrHomeKey();
+  if(!key){ if(state.age >= 18 && (!state.movedOut || state.seniorHome)) state.nbrKey = null; return; }   // moving back home or into senior living leaves the old street behind
+  if(!Array.isArray(state.neighbors)) state.neighbors = [];
+  if(state.nbrKey !== key){ state.nbrKey = key; settleNeighbors(a); return; }
+  const n = state.name;
+  // a neighbor who became a friend and has since died or been cut off
+  state.neighbors.slice().forEach(x => {
+    if(x.friendId && !state.relationships.some(r => r.id === x.friendId)){
+      const died = (state.departed || []).some(d => d.name === x.name && d.at === a);
+      x.friendId = null;
+      if(died){ state.neighbors = state.neighbors.filter(y => y.id !== x.id); const nx = makeNeighbor(x.where); state.neighbors.push(nx); }
+      else nbrBump(x, -20);
+    }
+  });
+  let gone = false;
+  state.neighbors.slice().forEach(x => {
+    x.age++;
+    const fr = nbrFriend(x);
+    if(fr){ x.closeness = fr.closeness; x.age = fr.age; }
+    else nbrBump(x, rint(-3, 1) + NBR_KINDS[x.kind].drift);
+    if(gone) return;
+    // the elderly pass on (friends are left to the friendship's own story), and people move away
+    if(!fr && x.age >= 78 && Math.random() < 0.04 + (x.age - 78) * 0.012){
+      gone = true;
+      nbrLeave(x, a, `${n}'s ${x.age >= 85 ? 'longtime ' : ''}neighbor ${x.name} passes away at ${x.age}.${x.closeness >= 55 ? ` ${n} goes to the funeral.` : ''}`, x.closeness >= 55 ? {happy:-3} : {});
+    } else if(Math.random() < (x.kind === 'noisy' ? 0.1 : x.kind === 'elderly' ? 0.03 : 0.06)){
+      gone = true;
+      const miss = x.closeness >= 60;
+      nbrLeave(x, a, `${n}'s neighbor ${x.name} moves away${x.kind === 'noisy' && !miss ? ', and the nights get a lot quieter' : ''}.${miss ? ` ${n} will miss them${fr ? ', but they promise to stay in touch' : ''}.` : ''}`, miss ? {happy:-2} : x.kind === 'noisy' ? {happy:1} : {});
+    }
+  });
+  // a close neighbor becomes a real friend
+  const bud = state.neighbors.find(x => !x.friendId && x.closeness >= 80);
+  if(bud && Math.random() < 0.4){ nbrToFriend(bud, a); pushEntry(a, `${bud.name} from ${bud.where} has become a real friend to ${n}.`, {happy:2}); }
+  // small moments with the people next door
+  const L = state.neighbors.filter(x => !nbrFriend(x));
+  if(L.length && Math.random() < 0.3){
+    const x = pick(L), nb = x.name;
+    const lines = {
+      friendly:[[`${nb} brings over a plate of cookies for ${n}.`, 3, 1], [`${n} and ${nb} end up talking on the front step for an hour.`, 3, 1]],
+      nosy:[[`${nb} wants to know all about ${n}'s love life, and the new car, and the job.`, -2, -1], [`${nb} sees the delivery driver leave ${n}'s package at the wrong door, and brings it over.`, 2, 0]],
+      noisy:[[`${nb}'s party ${x.where} goes until three in the morning.`, -3, -2], [`${nb} drops by to apologize for the noise, with a six-pack as a peace offering.`, 4, 0]],
+      elderly:[[`${n} helps ${nb} carry the groceries in.`, 5, 1], [`${nb} tells ${n} what the neighborhood was like fifty years ago.`, 3, 1]],
+      family:[[`${nb}'s kids sell lemonade on the corner, and ${n} buys two cups.`, 3, 1], [nbrOwn() ? `A ball from ${nb}'s kids comes flying through ${n}'s hedge, again.` : `${nb}'s kids race up and down the hall at seven every Saturday morning.`, -2, -1]],
+      handy:[[`${nb} lends ${n} a ladder and a drill, no questions asked.`, 4, 0], [`${nb} fixes ${n}'s leaky faucet in ten minutes and won't take a dime.`, 4, 1]],
+      private:[[`${n} waves at ${nb}, who nods back.`, 1, 0], [`${n} hardly ever sees ${nb}, apart from a nod at the mailboxes.`, 0, 0]],
+    }[x.kind];
+    const ln = freshLine('nbr_' + x.kind, lines.map(l => l[0]));
+    const row = lines.find(l => l[0] === ln) || lines[0];
+    nbrBump(x, row[1]); pushEntry(a, ln, row[2] ? {happy:row[2]} : {});
+  }
+  // at most one neighbor moment asks for a decision
+  const noisy = L.find(x => x.kind === 'noisy' && x.closeness < 60);
+  if(noisy) moments.push({w:1, prompt:`${noisy.name}'s music ${noisy.where} keeps ${n} up past two in the morning, again.`, opts:[
+    {label:'Knock and ask nicely', run:() => { if(noisy.closeness >= 35 || Math.random() < 0.6){ nbrBump(noisy, 6); pushEntry(state.age, `${n} knocks and asks ${noisy.name} to keep it down. ${noisy.name} apologizes and turns it down.`, {happy:1}); } else { nbrBump(noisy, -4); pushEntry(state.age, `${n} asks ${noisy.name} to keep it down, and gets the door shut in their face.`, {happy:-2}); } }},
+    {label:'Call in a noise complaint', run:() => { nbrBump(noisy, -15); noisy.complained = state.age; pushEntry(state.age, `${n} files a noise complaint about ${noisy.name}. It gets quieter, and frostier in the hallway.`, {happy:1}); }},
+    ...(state.age <= 45 ? [{label:'Join the party', run:() => { nbrBump(noisy, 12); pushEntry(state.age, `${n} gives up on sleep and joins ${noisy.name}'s party. It's a good one.`, {happy:3, health:-1}); }}] : []),
+    {label:'Buy earplugs and live with it', run:() => { pushEntry(state.age, `${n} buys earplugs and learns to sleep through ${noisy.name}'s music.`, {happy:-1}); }},
+  ], fallback:() => { nbrBump(noisy, -2); applyDelta({happy:-1}); }});
+  const old = L.find(x => x.kind === 'elderly' && x.age >= 75 && !x.helped);
+  if(old && Math.random() < 0.35) moments.push({w:1, prompt:`${old.name} ${old.where} had a fall this winter and can't keep up with the ${nbrOwn() ? 'yard' : 'stairs and the shopping'} anymore.`, opts:[
+    {label:'Help out every week', run:() => { old.helped = state.age; nbrBump(old, 20); pushEntry(state.age, `${n} starts helping ${old.name} every week. It turns into the best hour of the week for both of them.`, {happy:3}); }},
+    {label:'Check in now and then', run:() => { nbrBump(old, 8); pushEntry(state.age, `${n} checks in on ${old.name} now and then.`, {happy:1}); }},
+    {label:'Leave it to their family', run:() => { pushEntry(state.age, `${n} figures ${old.name}'s family will handle it.`, {}); }},
+  ], fallback:() => nbrBump(old, -1)});
+  const sitter = L.find(x => ['friendly', 'family', 'handy'].includes(x.kind) && x.closeness >= 40);
+  if(sitter && Math.random() < 0.25) moments.push({w:1, prompt:`${sitter.name} is going away for two weeks and asks ${n} to water the plants and feed the cat.`, opts:[
+    {label:'Happy to help', run:() => { nbrBump(sitter, 10); const gift = Math.random() < 0.5; pushEntry(state.age, `${n} looks after ${sitter.name}'s place for two weeks${gift ? `, and gets a bottle of something nice as a thank-you` : ''}.`, {happy: gift ? 2 : 1}); }},
+    {label:'Make an excuse', run:() => { nbrBump(sitter, -5); pushEntry(state.age, `${n} tells ${sitter.name} they'll be busy those weeks.`, {}); }},
+  ], fallback:() => {}});
+  const rival = nbrOwn() && L.find(x => x.where !== 'across the street' && x.closeness < 45 && x.kind !== 'elderly' && !x.fence);
+  if(rival && Math.random() < 0.12){
+    const survey = inflR(800, 50), lawyer = inflR(3000, 100), fence = inflR(2500, 100);
+    rival.fence = true;
+    moments.push({w:1, prompt:`${rival.name} insists ${n}'s fence sits a foot over the property line.`, opts:[
+      ...(canPay(survey) ? [{label:`Split the cost of a survey (${fmt(survey)})`, run:() => { pay(survey); if(Math.random() < 0.5){ nbrBump(rival, -3); pushEntry(state.age, `The survey says the fence is right where it should be. ${rival.name} grumbles and drops it.`, {happy:2}); } else { pay(fence); nbrBump(rival, 6); pushEntry(state.age, `The survey sides with ${rival.name}, and ${n} pays ${fmt(fence)} to move the fence.`, {happy:-2}); } }}] : []),
+      ...(canPay(fence) ? [{label:`Just move the fence (${fmt(fence)})`, run:() => { pay(fence); nbrBump(rival, 10); pushEntry(state.age, `${n} moves the fence to keep the peace with ${rival.name}.`, {happy:-1}); }}] : []),
+      ...(canPay(lawyer) ? [{label:`Get a lawyer (${fmt(lawyer)})`, run:() => { pay(lawyer); nbrBump(rival, -25); if(Math.random() < 0.7) pushEntry(state.age, `${n}'s lawyer settles the fence dispute in ${n}'s favor. ${rival.name} hasn't said a word to them since.`, {happy:1}); else { pay(fence); pushEntry(state.age, `${n} loses the fence dispute with ${rival.name}, pays the lawyer, and moves the fence anyway.`, {happy:-4}); } }}] : []),
+      {label:'Ignore it', run:() => { nbrBump(rival, -8); pushEntry(state.age, `${n} ignores ${rival.name}'s complaints about the fence.`, {happy:-1}); }},
+    ], fallback:() => { nbrBump(rival, -4); }});
+  }
+  if(state.neighbors.length >= 2 && !(a - state.nbrParty < 4) && Math.random() < 0.08){
+    state.nbrParty = a;
+    const bc = inflR(150, 10), bp = nbrOwn() ? 'block party' : 'building potluck', where = nbrOwn() ? 'on the street' : 'in the building';
+    moments.push({w:1, prompt:`The neighbors are planning a ${bp}.`, opts:[
+      ...(canPay(bc) ? [{label:`Help organize it (${fmt(bc)})`, run:() => { pay(bc); state.neighbors.forEach(x => nbrBump(x, 7)); pushEntry(state.age, `${n} helps throw the ${bp}, and finally gets to know everyone ${where}.`, {happy:4}); }}] : []),
+      {label:'Just show up', run:() => { state.neighbors.forEach(x => nbrBump(x, 3)); pushEntry(state.age, `${n} goes to the ${bp}, eats too much, and talks to ${pick(state.neighbors).name} for an hour.`, {happy:2}); }},
+      {label:'Skip it', run:() => { pushEntry(state.age, `${n} skips the ${bp}.`, {}); }},
+    ], fallback:() => {}});
+  }
+}
+// someone next door who would notice a break-in
+const nbrWatch = () => (state.neighbors || []).filter(x => x.closeness >= 55 && nbrHomeKey() === state.nbrKey).sort((p, q) => q.closeness - p.closeness)[0];
+// ---- things you can do with your neighbors ----
+const NBR_ACTS = [
+  {key:'chat', label:'Chat', cost:0},
+  {key:'gift', label:'Bring something over', cost:() => inflR(40, 5)},
+  {key:'dinner', label:'Invite to dinner', cost:() => inflR(80, 10)},
+  {key:'favor', label:'Ask a favor', cost:0},
+  {key:'complain', label:'Complain', cost:0},
+  {key:'friend', label:'Become friends', cost:0},
+];
+const nbrActCost = ac => typeof ac.cost === 'function' ? ac.cost() : ac.cost;
+function nbrActState(x, ac){
+  if(ac.key === 'complain' && x.kind !== 'noisy') return {show:false};
+  if(ac.key === 'friend' && (x.friendId || x.closeness < 60)) return {show:false};
+  if(ac.key === 'favor' && x.closeness < 50) return {show:false};
+  if(state.done['nbr_' + x.id]) return {show:true, ok:false, why:'done this year'};
+  if(state.money + state.savings < nbrActCost(ac)) return {show:true, ok:false, why:'not enough money'};
+  return {show:true, ok:true};
+}
+function nbrAct(id, key){
+  const x = findNbr(id), ac = NBR_ACTS.find(y => y.key === key);
+  if(!x || !ac || !state.alive || nbrHomeKey() !== state.nbrKey || !nbrActState(x, ac).ok) return;
+  state.done['nbr_' + x.id] = true;
+  const n = state.name, nb = x.name, c = nbrActCost(ac), a = state.age;
+  if(c){ ensureCash(c); state.money -= c; coverOverdraft(); }
+  if(key === 'chat'){
+    const warm = x.kind === 'private' ? Math.random() < 0.4 : x.kind === 'nosy' ? Math.random() < 0.7 : true;
+    if(warm){ nbrBump(x, rint(3, 6)); pushEntry(a, pick([`${n} chats with ${nb} over the fence about nothing much, and it's nice.`, `${n} runs into ${nb} at the mailboxes and they talk for twenty minutes.`, `${n} and ${nb} trade stories about the street.`]).replace('over the fence', nbrOwn() ? 'over the fence' : 'in the hallway'), {happy:1}); }
+    else { nbrBump(x, 1); pushEntry(a, x.kind === 'nosy' ? `${n} chats with ${nb}, who spends the whole time asking questions.` : `${n} tries to chat with ${nb}, who keeps it short.`, {}); }
+  } else if(key === 'gift'){
+    nbrBump(x, rint(6, 10)); pushEntry(a, `${n} brings ${nb} ${pick(['a loaf of homemade bread', 'a pie', 'a potted plant', 'some tomatoes from the garden', 'a box of good coffee'])}. ${nb} is touched.`, {happy:1});
+  } else if(key === 'dinner'){
+    const g = x.kind === 'private' && Math.random() < 0.4;
+    if(g){ nbrBump(x, 2); pushEntry(a, `${nb} politely turns down ${n}'s dinner invitation.`, {}); }
+    else { nbrBump(x, rint(9, 14)); pushEntry(a, `${n} has ${nb}${x.kind === 'family' ? ' and the kids' : ''} over for dinner. The conversation runs late.`, {happy:3}); }
+  } else if(key === 'favor'){
+    const save = inflR(x.kind === 'handy' ? 600 : 200, 10);
+    nbrBump(x, -2);
+    if(x.kind === 'handy') pushEntry(a, `${nb} helps ${n} fix up a few things around the ${nbrOwn() ? 'house' : 'apartment'}, saving them ${fmt(save)}.`, {money:save});
+    else pushEntry(a, `${nb} watches ${n}'s place and picks up the mail while they're away, which saves ${fmt(save)} on a sitter.`, {money:save});
+  } else if(key === 'complain'){
+    if(Math.random() < 0.4 + x.closeness / 150){ x.kind = 'friendly'; nbrBump(x, 2); pushEntry(a, `${n} asks ${nb} to keep the noise down. ${nb} is embarrassed, apologizes, and actually does.`, {happy:2}); }
+    else { nbrBump(x, -12); pushEntry(a, `${n} complains to ${nb} about the noise. ${nb} takes it badly, and the music keeps going.`, {happy:-2}); }
+  } else if(key === 'friend'){
+    nbrToFriend(x, a); pushEntry(a, `${n} and ${nb} start hanging out beyond the ${nbrOwn() ? 'property line' : 'hallway'}. They're friends now.`, {happy:2});
+  }
+  render();
+}
+function neighborsHtml(){
+  if(nbrHomeKey() == null || nbrHomeKey() !== state.nbrKey || !(state.neighbors || []).length) return '';
+  const L = state.neighbors.slice().sort((p, q) => q.closeness - p.closeness);
+  return '<div class="plabel">Neighbors (' + L.length + ')</div>' + L.map(x => {
+    const lab = x.closeness >= 75 ? 'Close' : x.closeness >= 50 ? 'Friendly' : x.closeness >= 25 ? 'Nodding terms' : 'Frosty';
+    const fr = nbrFriend(x);
+    const btns = NBR_ACTS.map(ac => ({ac, st:nbrActState(x, ac)})).filter(o => o.st.show).map(o => { const c = nbrActCost(o.ac);
+      return '<button onclick="nbrAct(\'' + x.id + '\',\'' + o.ac.key + '\')" ' + (o.st.ok ? '' : 'disabled') + '>' + o.ac.label + (c ? ' (' + fmt(c) + ')' : '') + (o.st.why === 'done this year' ? ' ✓' : '') + '</button>'; }).join('');
+    return '<div class="invrow"><div class="itop"><span><b>' + x.name + '</b> <span class="tick">' + NBR_KINDS[x.kind].label.toUpperCase() + ' · age ' + x.age + '</span></span><span class="price">' + lab + '</span></div>' +
+      '<div class="owned">Lives ' + x.where + ' and ' + nbrWho(x) + '.' + (fr ? ' Also your friend.' : '') + ' Neighbors since you were ' + x.since + '.</div>' +
+      '<div class="stat-track" style="margin:5px 0 2px"><div class="stat-fill" style="width:' + x.closeness + '%;background:var(--pink)"></div></div>' +
+      '<div class="btnrow-social">' + btns + '</div></div>';
+  }).join('') + '<div class="owned" style="margin:2px 0 8px">One visit per neighbor a year. A close neighbor keeps an eye on your place.</div>';
 }
 
 // the people you drifted away from, and a chance to write to one of them each year
@@ -13331,6 +13544,7 @@ function socialPanelHtml(){
     const list = people.filter(test).sort((x, y) => y.closeness - x.closeness);
     if(list.length) h += '<div class="plabel">' + label + " (" + list.length + ")</div>" + list.map(relRow).join("");
   });
+  h += neighborsHtml();
   h += lostTouchHtml();
   h += petsHtml() + inMemoryHtml();
   return h;
@@ -15348,7 +15562,7 @@ function moveBackHome(ok){
   const owns = state.assets.some(x => x.category === 'Homes' && !x.rental);
   if(!state.movedOut || !parentsHome() || owns || hasRel('Spouse') || state.crime.prison) return;
   if(ok !== true) return askConfirm('Move back in with your parents? No rent, but less independence.', 'Move back', () => moveBackHome(true));
-  state.movedOut = false; state.homeChoice = 'home';
+  state.movedOut = false; state.homeChoice = 'home'; state.nbrKey = null;
   state.relationships.forEach(r => { if(r.type === 'Mother' || r.type === 'Father') r.livingTogether = true; });
   pushEntry(state.age, `${state.name} moves back in with their parents to save money.`, {happy:-3});
   render();
@@ -18087,7 +18301,7 @@ function applyJob(trackName){
     const start = trackName === 'Politics' ? 0 : startRankFor(trackName);
     state.job = {track:trackName, rank:start, title:track[start].title, salary:startingSalary(trackName, start), years:0};
     if(Math.random() < 0.5) newRel('Coworker', {age:Math.max(16, state.age+rint(-8,8)), closeness:35+rint(0,20), origin:'through work'});
-    pushEntry(state.age, `${state.name} lands a role as ${state.job.title} in ${trackName}, starting at ${fmt(state.job.salary)}.`, {happy:6});
+    pushEntry(state.age, `${state.name} lands a role as ${state.job.title}${state.job.title.toLowerCase().includes(trackName.toLowerCase().replace(/ing$/, '')) ? '' : ' in ' + trackName}, starting at ${fmt(state.job.salary)}.`, {happy:6});
   } else {
     pushEntry(state.age, `${state.name} applies for a job in ${trackName.toLowerCase()} but doesn't get it.`, {happy:-3});
   }
@@ -18350,6 +18564,7 @@ function groupAct(key){
     delta.happy = 4;
     const f = R.length < 60 && Math.random() < 0.45 ? newRel('Friend', {age:Math.max(18, a + rint(-15, 15)), closeness:rint(35, 45), origin:'in the neighborhood'}) : null;
     text = `${n} fires up the grill for the neighbors${f ? ' and hits it off with ' + f.name + ' from down the street' : ''}.`;
+    if(nbrActive()) state.neighbors.forEach(x => nbrBump(x, 5));
   } else if(key === 'dinnerparty'){
     const top = friends.slice(0, 6), chef = hobbyLevel('cooking') >= 50;
     top.forEach(r => bump(r, chef ? 6 : 4)); delta.happy = chef ? 6 : 4;
@@ -18914,6 +19129,7 @@ function lawAct(key){
   } else if(key === 'watch'){
     const f = state.relationships.length < 60 && Math.random() < 0.3 ? newRel('Friend', {age:Math.max(18, a + rint(-15, 20)), closeness:rint(35, 45), origin:'on the neighborhood watch'}) : null;
     pushEntry(a, `${n} joins the neighborhood watch${f ? ' and gets to know ' + f.name : ''}.`, {happy:2});
+    if(nbrActive()) state.neighbors.forEach(x => nbrBump(x, 4));
   }
   render();
 }
@@ -19291,6 +19507,8 @@ function r6CrimeHtml(){
 function breakIn(a){
   if(state.burgledAt === a) return;                // one break-in a year is plenty
   state.burgledAt = a;
+  const w = nbrWatch();                            // a neighbor who looks out for the place may scare them off
+  if(w && Math.random() < 0.5){ nbrBump(w, 5); pushEntry(a, `${w.name} ${w.where} spots someone trying ${state.name}'s back door and calls the police. The burglar runs off empty-handed.`, {}); return; }
   const r = R6(), n = state.name, ownHome = state.assets.some(x => x.category === 'Homes' && !x.rental);
   const loss = inflR(rint(8, 30) * 100, 50), cover = ownHome && state.insurance.home ? 0.8 : 0;
   let text = `Someone breaks into ${n}'s ${ownHome ? 'home' : 'apartment'} while they are out${cover ? '; home insurance covers most of what was taken' : ''}.`, delta = {money:-Math.round(loss * (1 - cover)), happy:-5};
@@ -19377,7 +19595,7 @@ const SUBMENUS = {
   act:    [['do', 'Activities', /relax|health & fitness|friends & community|going out|treat yourself|^more$|community garden|self-defense/i], ['travel', 'Travel', /^travel/i], ['hobbies', 'Hobbies', /hobbies|try something new/i]],
   edu:    [['school', 'School', /keep learning|school life|campus life|how you're doing|college outlook|pen pal|reading challenge/i], ['record', 'Record', /education record/i], ['lang', 'Languages', /^languages/i], ['next', 'Next steps', /graduate school|education pays/i]],
   job:    [['work', 'My work', /performance|career ladder|work history/i], ['find', 'Find a job', /career tracks/i], ['mil', 'Military', /military service/i], ['gov', 'Politics', /government/i]],
-  soc:    [['social', 'Socialize', /needs attention|big birthdays|get together/i], ['family', 'Family', /^partner|^family|family line|in memory/i], ['friends', 'Friends', /^friends|^coworkers|professional network/i], ['pets', 'Pets', /pet/i]],
+  soc:    [['social', 'Socialize', /needs attention|big birthdays|get together/i], ['family', 'Family', /^partner|^family|family line|in memory/i], ['friends', 'Friends', /^friends|^coworkers|professional network/i], ['nbrs', 'Neighbors', /^neighbors/i], ['pets', 'Pets', /pet/i]],
   bank:   [['overview', 'Overview', null], ['debt', 'Debt', /your debt/i], ['save', 'Saving', /emergency fund|^savings|auto-save|certificates|retirement|college fund/i], ['credit', 'Borrowing', /credit|^loans|debt relief/i], ['protect', 'Protect', /insurance|estate planning|giving|trust/i]],
   inv:    [['mine', 'My portfolio', /^the market|your performance|where this could go|your portfolio|your holdings|portfolio checkup|open orders|ready-made|^auto-invest/i], ['market', 'Buy & sell', /^sort$|world outlook|market news|^show$|investment club/i], ['angel', 'Startups', /angel/i]],
   ast:    [['home', 'Property', /what you own|your city|where you live|real estate/i], ['license', 'License', /driver's license/i], ['mine', 'My things', /your things|car sharing|valuables cover/i], ['shop', 'Shop', /^(homes|vehicles|jewelry|collectibles)/i]],
@@ -21522,7 +21740,7 @@ const CROSSROADS = [
       {label:'Retrain in tech', pros:['a future-proof career', 'higher pay over time'], cons:[`${fmt(cost)} for the course`, `leave ${j.title} behind`], run:() => {
         pay(cost); degrees().push({degree:'Certificate', major:'Computer Science', tracks:['Technology'], age:a});
         const rank = Math.max(0, bestRankFor('Technology', 2)); const old = j.title; threadJob('Technology', rank);
-        pushEntry(a, `${state.name} finishes a coding bootcamp and leaves ${old} for a job as ${state.job.title}.`, {smarts:6, happy:5});
+        pushEntry(a, `${state.name} finishes a coding bootcamp and leaves their job as ${aan(old.toLowerCase())} for one as ${aan(state.job.title.toLowerCase())}.`, {smarts:6, happy:5});
         seedThread('xr', {kind:'retrained'}, `Retrained from ${old} to ${state.job.title}`, rint(3, 5), 'retrained');
       }},
       {label:'Stick with what you know', pros:['no cost, no risk today'], cons:['your job may be automated'], run:() => {
@@ -22832,15 +23050,15 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2027-12-carebill', title:'The care bill update', date:'December 2026', groups:[
-  ['Improvements',[
-    ['🏥', "A parent's care home bill now shows up in the log, and if you can't keep paying it, your parent moves to a state-funded home instead of the bill quietly draining you into bankruptcy."],
-    ['📈', 'Money in investments now counts toward what you can afford. When cash and savings run short, investments are sold to cover the rest, with one line a year showing the total sold.'],
-    ['💊', "Ongoing treatment no longer stops for lack of money while you have investments to sell."],
-    ['🩺', 'Checkups no longer call you "all clear" while you live with a long-term illness. The doctor mentions it, and says whether it is under control.'],
+const UPDATE_NOTES = {id:'2028-01-neighbors', title:'The neighbors update', date:'December 2026', groups:[
+  ['New: neighbors',[
+    ['🏘️', 'Once you move out, you get neighbors: two or three people next door, across the hall or down the street, each with their own personality. Friendly, nosy, noisy, elderly, a young family, the handy one, or the one who keeps to themselves.'],
+    ['🚪', 'Move to a new city, buy a house or go back to renting, and you meet a new set of neighbors. Over the years they move away, new people move in, and the oldest ones pass on.'],
+    ['🤝', 'Find them in the People tab. Chat, bring something over, invite them to dinner, ask a favor once you are on good terms, or complain about the noise. A neighbor you grow close to can become a real friend.'],
+    ['🎉', 'Neighbors bring their own decisions: late-night parties, an elderly neighbor who needs help, pet-sitting, a fence dispute, or a block party. A neighbor who looks out for you can scare off a burglar.'],
   ]],
   ['Fixes',[
-    ['✏️', 'Text fixes: a rival business no longer "loses a few regulars" when you do, a scammer no longer "gets taken", losing at the casino says how much, and a friend who turns your loan into a business says it took off.'],
+    ['✏️', 'Text fixes: a new job no longer says "Firefighter in Firefighting", and the coding bootcamp line reads naturally.'],
   ]],
 ]};
 function whatsNewHtml(){
