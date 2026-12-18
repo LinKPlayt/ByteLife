@@ -3249,7 +3249,7 @@ const inTrack = (t, minRank) => !!(state.job && state.job.track === t && state.j
 const worldHas = k => !!(state.world && (state.world.events || []).some(e => e.key === k));
 const hasRel = (...types) => state.relationships.some(r => types.includes(r.type));
 const COND = {
-  nonbr:()=>!nbrActive(),
+  nonbr:()=>!nbrActive(), noclass:()=>!classOn(),
   job:()=>!!state.job && !['Military', 'Politics'].includes(state.job.track), school:()=>!!state.edu.school, college:()=>!!state.edu.program && ['college','community'].includes(state.edu.program.kind),
   poor:()=>state.money < 0, rich:()=>state.money > infl(20000), saver:()=>state.savings >= infl(5000),
   afford:()=>state.money + state.savings >= infl(15000), indebted:()=>totalDebt() > infl(5000),
@@ -3499,7 +3499,7 @@ const BANK = [
   E(48,64,"{n} joins a weekly exercise class",[["and makes friends along the way",{health:5,happy:4,friends:3}],["and goes mostly for the snacks afterward",{health:1,happy:2}]]),
   E(46,64,"{n} volunteers at the local school",[["and finds it more rewarding than expected",{happy:7,smarts:1}]]),
   E(48,64,"{n} starts planning the trip of a lifetime",[["and books it with a mix of nerves and thrill",{happy:8,money:-3500}]],"afford"),
-  E(46,64,"{n} reconnects with old high school friends online",[["and organizes a reunion dinner",{happy:7,friends:5}],["and scrolls through their lives wistfully",{happy:-2}]]),
+  E(46,64,"{n} reconnects with old high school friends online",[["and organizes a reunion dinner",{happy:7,friends:5}],["and scrolls through their lives wistfully",{happy:-2}]],'noclass'),
   E(50,64,"{n} gets a gentle warning about blood pressure",[["and takes up daily walks",{health:5,happy:1}],["and promises to deal with it next year",{health:-3}]]),
   E(50,64,"{n} takes up woodworking",[["and builds a decent bookshelf",{happy:6,smarts:2}],["and builds a very wobbly stool",{happy:3}]]),
   E(46,64,"{n} starts learning a new language",[["and holds a first real conversation",{smarts:5,happy:5}],["and stalls at the verb tenses",{smarts:2}]]),
@@ -3727,7 +3727,7 @@ const BANK = [
   E(30,60,'{n} discovers a talent for {h}',[['and wonders why they waited so long',{happy:6,smarts:1}]]),
   E(30,65,'{n} gets a surprise refund from the tax office',[['and treats themselves',{money:1200,happy:4}]]),
   E(30,70,'{n}\'s basement turns out to have mold',[['and fixing it is expensive',{money:-4000,health:-2,happy:-4}]],'home'),
-  E(32,60,'{n} gets roped into organizing a high school reunion',[['and it\'s a huge success',{happy:6,friends:4}],['and nobody RSVPs',{happy:-3}]]),
+  E(32,60,'{n} gets roped into organizing a high school reunion',[['and it\'s a huge success',{happy:6,friends:4}],['and nobody RSVPs',{happy:-3}]],'noclass'),
   E(35,65,'{n} runs into an old teacher',[['who remembers them fondly',{happy:5}]]),
   E(35,70,'{n} wins a raffle at a charity dinner',[['and the prize is a weekend away',{happy:6}]]),
   E(40,70,'{n} reads their old diary',[['and laughs until they cry',{happy:5}],['and cringes at every page',{happy:-1}]]),
@@ -3998,7 +3998,7 @@ CHOICE_EVENTS.push(
     {label:'Skip it', delta:{}}],
   [40,75,n=>`${n}'s old classmates are planning a reunion.`,
     {label:'Go', delta:{happy:6,friends:4,looks:1}},
-    {label:'Skip it', delta:{}}],
+    {label:'Skip it', delta:{}}, 'noclass'],
   // ----- home, car, business, hobbies, social -----
   [28,85,n=>`${n}'s water heater dies.`,
     {label:'Repair it', delta:{money:-700}},
@@ -10950,7 +10950,7 @@ const REL_WORDS = {Child:['daughter','son'], Sibling:['sister','brother'], Spous
 function relLabel(r){ const w = REL_WORDS[r.type]; return w && r.gender === 'female' ? w[0] : w && r.gender === 'male' ? w[1] : r.type.toLowerCase(); }
 // a name that fits the person's gender, and that nobody else in the family already has
 function freeName(gender){
-  const taken = [state.name].concat(state.relationships.map(x => x.name), state.relationships.filter(x => x.spouse).map(x => x.spouse.name), (state.departed || []).filter(d => !d.pet).map(d => d.name), (state.neighbors || []).map(x => x.name), state.rival ? [state.rival.name] : []);
+  const taken = [state.name].concat(state.relationships.map(x => x.name), state.relationships.filter(x => x.spouse).map(x => x.spouse.name), (state.departed || []).filter(d => !d.pet).map(d => d.name), (state.neighbors || []).map(x => x.name), state.rival ? [state.rival.name] : [], state.classOf ? state.classOf.list.map(c => c.name) : []);
   const pool = gender === 'female' || gender === 'male' ? (Math.random() < 0.15 ? NAMES.unisex : NAMES[gender]) : (Math.random() < 0.6 ? NAMES.unisex : FRIENDS);
   const free = pool.filter(f => !taken.includes(f));
   return pick(free.length ? free : pool);
@@ -11053,6 +11053,7 @@ function relationshipsYear(a, prompted){
   estatesYear(a);
   neighborYear(a, moments);
   personalRivalYear(a, moments);
+  classYear(a, moments);
   // at most one family moment asks for a decision each year; the rest play out on their own
   const pri = moments.filter(m => m.priority);
   const shown = prompted || !moments.length ? null : pri.length ? pickWeighted(pri, m => m.w) : Math.random() < 0.75 ? pickWeighted(moments, m => m.w) : null;
@@ -11365,6 +11366,247 @@ function rivalHtml(){
       `<div class="btnrow-social">${btns}</div></div>`;
   }
   if(past.length) h += '<div class="invrow">' + past.slice().reverse().slice(0, 3).map(p => `<div class="owned">${p.name}, ages ${p.since} to ${p.until}: you ${p.w}, them ${p.l}. ${p.end === 'friends' ? 'Ended as friends.' : p.end === 'died' ? 'They passed away.' : 'It faded out.'}</div>`).join('') + '</div>';
+  return h;
+}
+// ---- the class: six classmates from high school, whose lives go on without you, and a reunion every ten years ----
+const CLASS_KINDS = {
+  star:  {sup:'Most Likely to Succeed', tag:'MOST LIKELY TO SUCCEED', alt:'THE STAR STUDENT', desc:'who had a perfect GPA and a five-year plan', f:[55, 90], high:['a federal judge', 'chief of medicine at a big hospital'], mid:['a regional sales director'], low:['starting over after a very public flameout']},
+  clown: {sup:'Class Clown', tag:'CLASS CLOWN', alt:'THE JOKER', desc:'who once got the whole class a week of detention', f:[30, 70], high:['a comedian with their own special'], mid:['a morning radio host', 'a kindergarten teacher'], low:['doing open mics on weeknights']},
+  jock:  {sup:'Most Athletic', tag:'MOST ATHLETIC', alt:'THE ATHLETE', desc:'who lettered in three sports', f:[30, 75], high:['head coach at a big university'], mid:['a gym teacher and football coach', 'a physical therapist'], low:['still talking about the state championship']},
+  crush: {sup:'Best Looking', tag:'YOUR OLD CRUSH', f:[35, 75], high:['a fashion designer', 'a TV news anchor'], mid:['a flight attendant', 'a veterinarian'], low:['bartending at the place everyone goes']},
+  bully: {sup:null, tag:'THE BULLY', desc:'who used to shove people into lockers', f:[15, 60], high:['a pastor, of all things'], mid:['a prison guard', 'selling used cars'], low:['in and out of trouble with the law']},
+  quiet: {sup:null, tag:'THE QUIET ONE', desc:'who barely said a word for four years', f:[25, 85], high:['a best-selling novelist', 'running a software company worth a fortune'], mid:['a museum curator', 'a librarian'], low:['living off the grid somewhere up north']},
+};
+const CLASS_JOBS = {
+  high:['a surgeon', 'a partner at a law firm', 'a state senator', 'an architect with their own firm', 'running three restaurants'],
+  mid:['a high school teacher', 'a nurse', 'an accountant', 'an electrician', 'a real estate agent', 'a police officer', 'a pharmacist', 'a firefighter', 'managing a hardware store'],
+  low:['between jobs', 'waiting tables again', 'selling supplements online', 'driving for a delivery app', 'on their third business idea this year'],
+};
+const classOn = () => !!(state.classOf && state.classOf.list && state.classOf.list.length);
+const classNum = k => ['no', 'one', 'two', 'three', 'four', 'five'][k] || String(k);
+const classTier = f => f >= 70 ? 'high' : f >= 35 ? 'mid' : 'low';
+function classJob(c){ const k = CLASS_KINDS[c.kind]; c.tier = classTier(c.fortune); c.job = Math.random() < 0.45 ? pick(k[c.tier]) : pick(CLASS_JOBS[c.tier]); }
+// one year of a classmate's life, out of sight
+function classmateYear(c, quiet){
+  const C = state.classOf;
+  if(!c.alive) return;
+  c.age++;
+  const rel = c.relId && state.relationships.find(r => r.id === c.relId);
+  if(c.relId && rel){ c.age = rel.age; if(['Spouse', 'Partner'].includes(rel.type)) c.married = rel.type === 'Spouse'; }
+  else if(c.relId){
+    c.relId = null;
+    if((state.departed || []).some(d => d.name === c.name && !d.pet)){ c.alive = false; c.died = c.age; c.deathKnown = true; return; }
+  }
+  if(!rel){
+    const p = c.age < 40 ? 0.0006 : 0.001 + Math.max(0, c.age - 50) * 0.0009;
+    if(Math.random() < p){ c.alive = false; c.died = c.age; if(!quiet && Math.random() < 0.6) classDeathNews(c); return; }
+  }
+  if(c.age < 22) return;
+  // fortune drifts, now and then it swings
+  const was = c.tier;
+  if(Math.random() < 0.03){ const up = Math.random() < (c.fortune < 50 ? 0.6 : 0.4); c.fortune = clamp(c.fortune + (up ? rint(15, 30) : -rint(15, 30))); c.swing = up ? pick(['big break', 'sold']) : 'lost'; }
+  else c.fortune = clamp(c.fortune + rint(-3, 3));
+  if(classTier(c.fortune) !== was || !c.job) classJob(c);
+  if(rel && rel.job && CAREERS[rel.job.track]) c.job = aan(relJobTitle(rel).toLowerCase());
+  const save = {high:24000, mid:6000, low:800}[c.tier] * (state.econ ? state.econ.cumInflation : 1);
+  c.worth = Math.max(0, Math.round(c.worth * (c.tier === 'low' ? 0.97 : 1.03 + Math.random() * 0.05) + save * (0.5 + c.fortune / 100) * (c.age >= 67 ? 0.2 : 1)));
+  if(c.swing === 'sold' && c.tier === 'high'){ c.worth = Math.round(c.worth * 2.5 + inflR(500000, 1000)); c.news = 'sold their company'; }
+  else if(c.swing === 'lost'){ c.worth = Math.round(c.worth * 0.3); c.news = pick(['lost their business', 'went through a messy divorce', 'had a rough few years']); }
+  else if(c.swing === 'big break') c.news = pick(['got a big break', 'turned their life around', 'went back to school and changed careers']);
+  delete c.swing;
+  if(!rel){
+    if(!c.married && c.age <= 60 && Math.random() < 0.08){ c.married = true; c.marriedAt = c.age; }
+    else if(c.married && Math.random() < 0.012){ c.married = false; c.divorced = (c.divorced || 0) + 1; }
+    if(c.married && c.age <= 44 && c.kids < 4 && Math.random() < 0.13) c.kids++;
+    if(Math.random() < 0.02) c.place = Math.random() < 0.4 ? C.home : pick(PLACES).key;
+  }
+}
+// what you know about a classmate is what you last heard
+const classSnap = c => ({job:c.job, married:c.married, kids:c.kids, place:c.place, worth:c.worth, age:state.age, divorced:c.divorced || 0});
+function classNewsOf(c){
+  const h = c.heard;
+  if(!h) return `is ${c.job}`;
+  if(c.news && c.news !== h.news) return c.news === 'sold their company' ? 'just sold their company for a fortune' : c.news;
+  if(c.married && !h.married) return 'just got married';
+  if(c.kids > h.kids) return c.kids - h.kids > 1 ? `has ${classNum(c.kids)} kids now` : c.kids === 1 ? 'just had their first baby' : 'just had another baby';
+  if(!c.married && h.married) return 'is divorced now';
+  if(c.place !== h.place) return c.place === state.classOf.home ? `moved back to ${placeName(c.place)}` : `moved to ${placeName(c.place)}`;
+  if(c.job !== h.job) return `is ${c.job} these days`;
+  return null;
+}
+function classHear(c, line){ c.heard = classSnap(c); c.heard.news = c.news || null; return line; }
+function classDeathNews(c){
+  c.deathKnown = true;
+  pushEntry(state.age, `${state.name} hears that ${c.name}, from their high school class, has died at ${c.died}.${c.met ? ` They had talked at the last reunion.` : ''}`, {happy:-1});
+}
+function classStart(a, gradAge){
+  if(state.classOf) return;
+  gradAge = gradAge == null ? a : gradAge;
+  const home = state.homeTown || state.place, mySup = state.edu.superlative;
+  const C = state.classOf = {year:curYear() - (a - gradAge), gradAge, home, size:rint(9, 40) * 10, list:[], went:0, done:[], simAge:a};
+  Object.keys(CLASS_KINDS).forEach(kind => {
+    const k = CLASS_KINDS[kind], gender = rollGender();
+    const c = {name:freeName(gender), gender, kind, sup:k.sup && k.sup !== mySup ? k.sup : null, age:gradAge, fortune:rint(k.f[0], k.f[1]), worth:0, married:false, kids:0, place:home, alive:true, heard:null};
+    classJob(c);
+    C.list.push(c);
+  });
+  for(let y = gradAge; y < a; y++) C.list.forEach(c => classmateYear(c, true));
+  return C;
+}
+// what N would say about a classmate at a reunion
+function classStatus(c){
+  const kids = c.kids ? (c.kids === 1 ? 'one kid' : classNum(c.kids) + ' kids') : '';
+  const fam = c.married ? ` Married${kids ? ', ' + kids : ''}.` : c.divorced ? ` Divorced${kids ? ', ' + kids : ''}.` : '';
+  return `is ${c.job}.${fam}${c.place !== state.classOf.home ? ` Lives in ${placeName(c.place)} now.` : ''}`;
+}
+function classLine(c){
+  const k = CLASS_KINDS[c.kind], who = c.kind === 'crush' ? `${c.name}, ${state.name}'s old crush${c.sup ? ` and "${c.sup},"` : ','}` : c.sup ? `${c.name}, voted "${c.sup},"` : `${c.name}, ${k.desc},`;
+  let tail = '';
+  if(c.kind === 'star' && c.sup) tail = c.tier === 'high' ? ' The yearbook got that one right.' : c.tier === 'low' ? ' So much for the yearbook.' : '';
+  return `${who} ${classStatus(c)}${tail}`.replace(/^./, s => s.toUpperCase());
+}
+function reunionCost(){ const C = state.classOf; return C.home !== state.place ? inflR(rint(4, 9) * 100, 50) : inflR(80, 10); }
+function reunionGo(mode, cost){
+  const C = state.classOf, a = state.age, n = state.name, yrs = a - C.gradAge;
+  pay(cost);
+  C.went++; C.lastWent = yrs;
+  const alive = C.list.filter(c => c.alive), gone = C.list.filter(c => !c.alive && !c.mourned);
+  const isRel = c => c.relId && state.relationships.some(r => r.id === c.relId);
+  const there = alive.filter(c => isRel(c) || Math.random() < (C.planned ? 0.9 : yrs >= 50 ? 0.5 : 0.65));
+  if(!there.length && alive.length) there.push(pick(alive));
+  there.forEach(c => { classHear(c); c.met = (c.met || 0) + 1; });
+  const mine0 = c => { const r = c.relId && state.relationships.find(x => x.id === c.relId); return r && LOVE.includes(r.type); };
+  const shown = there.filter(c => !mine0(c)).sort(() => Math.random() - 0.5).slice(0, 2);
+  const parts = [`${n} goes to the Class of ${C.year}'s ${yrs}-year reunion${C.home !== state.place ? ' back in ' + placeName(C.home) : ''}${C.planned ? ', which they helped plan' : ''}${there.length ? '' : (C.planned ? ',' : '') + ' and barely recognizes anyone'}.`];
+  shown.forEach(c => parts.push(classLine(c)));
+  const rest = there.filter(c => !shown.includes(c) && !mine0(c)), love = there.find(mine0);
+  if(rest.length) parts.push(`${andList(rest.map(c => c.name))} ${rest.length > 1 ? 'are' : 'is'} there too.`);
+  if(love){ const lr = state.relationships.find(x => x.id === love.relId); parts.push(`${love.name} comes along, now as ${n}'s ${relLabel(lr)}.`); }
+  if(gone.length){ parts.push(`A table by the door holds photos of ${andList(gone.map(c => c.name))}, who didn't make it this far.`); gone.forEach(c => { c.mourned = true; c.deathKnown = true; }); }
+  const mine = netWorth(), ahead = there.filter(c => c.worth > mine).length, top = alive.length >= 3 && there.length >= 2 && alive.every(c => c.worth < mine), bottom = there.length >= 2 && ahead === there.length;
+  let happy = 4 + (C.planned ? 2 : 0) - (gone.length ? 1 : 0);
+  if(top){ happy += 3; if(yrs >= 20) C.top = true; parts.push(state.edu.superlative === 'Most Likely to Succeed' ? `${n} lives up to their yearbook title: nobody in the room has done better.` : `By any measure, ${n} is the most successful person in the room, and everyone knows it.`); }
+  else if(bottom && mode !== 'brag'){ happy -= 4; parts.push(a >= 65 ? `${n} spends the night hearing about everyone's lake houses and grandkids.` : `${n} spends the night dodging questions about what they do now.`); }
+  else if(state.edu.superlative && Math.random() < 0.5) parts.push(`People still call ${n} "${state.edu.superlative}."`);
+  if(mode === 'brag' && !top){
+    if(Math.random() < (bottom ? 0.45 : 0.3)){ happy -= 6; parts.push(`${n} polishes the story a little too much, and someone looks them up right there at the table.`); }
+    else { happy += 2; parts.push(`${n} polishes the story a little, and nobody is any the wiser.`); }
+  }
+  if(rivalOn() && state.rival.from === RIVAL_FROM.school && Math.random() < 0.8){ state.rival.heat = clamp(state.rival.heat + 6); parts.push(`${state.rival.name} is there too, and makes a point of finding ${n}.`); }
+  C.planned = false;
+  pushEntry(a, parts.join(' '), {happy});
+  if(yrs >= 50) C.golden = true;
+  reunionAfter(a, there, yrs);
+}
+// one thing comes out of the night
+function reunionAfter(a, there, yrs){
+  const n = state.name, single = !hasRel('Partner', 'Spouse');
+  const crush = there.find(c => c.kind === 'crush' && !c.married && !c.relId && !c.tried), bully = there.find(c => c.kind === 'bully' && !c.sorry && !c.relId);
+  const others = there.filter(c => !c.relId && c.kind !== 'bully');
+  if(crush && single && a <= 80) crush.tried = true;                       // one chance a life, the first time both are free
+  if(crush && single && a <= 80 && state.relationships.length < 60 && Math.random() < 0.45){
+    const p = newRel('Partner', {name:crush.name, gender:crush.gender, age:crush.age, closeness:rint(45, 60), origin:'at a class reunion'});
+    crush.relId = p.id; state.reunionLove = true;
+    return pushEntry(a, `${crush.name}, ${n}'s old high school crush, ends up talking with ${n} until the lights come on. ${yrs} years late, they finally go out on a date.`, {happy:6});
+  }
+  if(bully && Math.random() < 0.5){
+    bully.sorry = true;
+    return bully.fortune < 30 && Math.random() < 0.5 ? pushEntry(a, `${bully.name} is still exactly who they were in high school, just louder.`, {happy:-1})
+      : pushEntry(a, `${bully.name} pulls ${n} aside to apologize for the way they treated people back then. It means more than ${n} expected.`, {happy:3});
+  }
+  if(others.length && state.relationships.length < 60 && Math.random() < 0.25){
+    const c = pick(others), f = newRel('Friend', {name:c.name, gender:c.gender, age:c.age, closeness:rint(40, 55), origin:'from high school'});
+    c.relId = f.id;
+    pushEntry(a, `${n} and ${c.name} swap numbers at the reunion, and this time they actually keep in touch.`, {happy:2, friends:3});
+  }
+}
+function classYear(a, moments){
+  if(!classOn()){
+    if(state.classOf === undefined && !state.classNone && a >= 19 && EDU_RANK[state.edu.level] >= 1 && !state.edu.school) classStart(a, 18);
+    return;
+  }
+  const C = state.classOf, n = state.name, yrs = a - C.gradAge;
+  if(C.simAge == null || C.simAge < a){ C.list.forEach(c => classmateYear(c, false)); C.simAge = a; }       // once a year, and not again in the year the class was made
+  if(yrs < 1) return;
+  // news travels: a classmate's life changed since you last heard
+  if(Math.random() < 0.07){
+    const fresh = C.list.filter(c => c.alive && c.heard && !c.relId).map(c => [c, classNewsOf(c)]).filter(x => x[1]);
+    if(fresh.length){ const [c, what] = pick(fresh); pushEntry(a, classHear(c, `${n} hears ${pick(['through the grapevine', 'online', 'from an old friend', 'at the grocery store'])} that ${c.name} from high school ${what}.`), {}); }
+  }
+  if(yrs % 10 || yrs > 70 || C.done.includes(yrs)) return;
+  C.done.push(yrs);
+  if(state.crime.prison){ pushEntry(a, `The Class of ${C.year}'s ${yrs}-year reunion happens without ${n}.`, {happy:-1}); C.planned = false; return; }
+  if(!C.list.some(c => c.alive)){ pushEntry(a, `Nobody organizes a ${yrs}-year reunion for the Class of ${C.year}. ${n} has outlived most of them.`, {happy:-1}); return; }
+  const cost = reunionCost(), afford = canPay(cost);
+  moments.push({w:3, priority:true, prompt:`An invitation arrives: the Class of ${C.year}'s ${yrs}-year reunion, ${C.home === state.place ? 'right here in' : 'back in'} ${placeName(C.home)}.${C.planned ? ' You helped plan this one.' : ''}`, opts:[
+    ...(afford ? [{label:`Go${cost > 100 ? ' (' + fmt(cost) + ' to travel)' : ''}`, run:() => reunionGo('honest', cost)},
+      {label:'Go, and polish your story a little', run:() => reunionGo('brag', cost)}] : []),
+    {label:'Skip it', run:() => { C.planned = false; pushEntry(state.age, `${n} skips the ${yrs}-year reunion${afford ? '' : '. They can\'t afford the trip'}. The photos turn up online a week later.`, {}); }},
+  ], fallback:() => { if(afford) reunionGo('honest', cost); else { C.planned = false; pushEntry(state.age, `${n} can't afford the trip to the ${yrs}-year reunion.`, {}); } }});
+}
+const CLASS_ACTS = [
+  {key:'look', label:'Look someone up'},
+  {key:'reach', label:'Reach out to someone'},
+  {key:'plan', label:'Help plan the reunion'},
+];
+const classNextIn = () => { const C = state.classOf, yrs = state.age - C.gradAge; return yrs >= 70 ? null : 10 - yrs % 10; };
+function classActState(ac){
+  if(!classOn() || state.age < 19) return {ok:false};
+  if(state.crime.prison) return {ok:false, why:'not from prison'};
+  if(state.done['class_' + ac.key]) return {ok:false, why:'done this year'};
+  const C = state.classOf, alive = C.list.filter(c => c.alive);
+  if(ac.key === 'look' && !C.list.some(c => c.alive || !c.deathKnown)) return {ok:false, why:'nobody left'};
+  if(ac.key === 'reach' && !alive.some(c => !c.relId)) return {ok:false, why:'nobody left'};
+  if(ac.key === 'plan'){
+    const nx = classNextIn();
+    if(C.planned) return {ok:false, why:'planned ✓'};
+    if(nx == null || nx > 2 || !alive.length) return {ok:false, why:'not yet'};
+    if(!canPay(inflR(300, 10))) return {ok:false, why:'costs ' + fmt(inflR(300, 10))};
+  }
+  return {ok:true};
+}
+function classAct(key){
+  const ac = CLASS_ACTS.find(x => x.key === key);
+  if(!ac || !state.alive || !classActState(ac).ok) return;
+  state.done['class_' + key] = true;
+  const C = state.classOf, n = state.name, a = state.age;
+  if(key === 'look'){
+    const c = C.list.filter(x => x.alive || !x.deathKnown).sort((p, q) => (p.heard ? p.heard.age : -1) - (q.heard ? q.heard.age : -1))[0];
+    if(!c.alive){ c.deathKnown = true; pushEntry(a, `${n} looks up ${c.name} from high school, and finds an obituary. They died at ${c.died}.`, {happy:-2}); }
+    else pushEntry(a, classHear(c, `${n} looks up ${c.name} from high school. ${c.name} ${classStatus(c)}`), {});
+  } else if(key === 'reach'){
+    const c = pick(C.list.filter(x => x.alive && !x.relId));
+    if(Math.random() < (c.kind === 'bully' ? 0.3 : 0.6) && state.relationships.length < 60){
+      const f = newRel('Friend', {name:c.name, gender:c.gender, age:c.age, closeness:rint(40, 52), origin:'from high school'});
+      c.relId = f.id; classHear(c);
+      pushEntry(a, `${n} messages ${c.name} from high school out of the blue. They talk for two hours and pick up right where they left off.`, {happy:3});
+    } else { classHear(c); pushEntry(a, `${n} messages ${c.name} from high school. ${c.name} sends back a polite line, and that's the end of it.`, {happy:-1}); }
+  } else if(key === 'plan'){
+    const c = inflR(300, 10); pay(c); C.planned = true;
+    pushEntry(a, `${n} joins the committee planning the next class reunion (${fmt(c)} for the deposit). Half the work is tracking people down.`, {});
+  }
+  render();
+}
+function classObitText(){
+  const C = state.classOf;
+  if(!classOn() || C.went < 3) return '';
+  const k = C.list.filter(c => c.alive && (c.met >= 4 || (c.relId && state.relationships.some(r => r.id === c.relId)))).length;
+  return k ? ` ${k === 1 ? 'A classmate' : k + ' classmates'} from the Class of ${C.year} came to say goodbye.` : '';
+}
+function classHtml(){
+  if(!classOn() || state.age < 19) return '';
+  const C = state.classOf, yrs = state.age - C.gradAge, nx = classNextIn();
+  const btns = CLASS_ACTS.map(ac => { const st = classActState(ac); return `<button onclick="classAct('${ac.key}')" ${st.ok ? '' : 'disabled'}>${ac.label}${st.why === 'done this year' ? ' ✓' : st.why && st.why !== 'not yet' ? ' · ' + st.why : ''}</button>`; }).join('');
+  let h = `<div class="plabel">Class of ${C.year}</div><div class="invrow"><div class="owned">${C.size} graduates from high school in ${placeName(C.home)}, ${yrs} year${yrs === 1 ? '' : 's'} ago. ${nx ? `Your ${yrs + nx}-year reunion is ${nx === 1 ? 'next year' : 'in ' + nx + ' years'}.` : ''} Reunions attended: ${C.went}.</div><div class="btnrow-social">${btns}</div></div>`;
+  h += C.list.map(c => {
+    const rel = c.relId && state.relationships.find(r => r.id === c.relId), hd = c.heard;
+    let body;
+    if(!c.alive && c.deathKnown) body = `Passed away at ${c.died}.`;
+    else if(rel) body = `Now your ${rel.type === 'Friend' ? 'friend' : relLabel(rel)}. ${hd ? `${c.job.replace(/^./, s => s.toUpperCase())}.` : ''}`;
+    else if(hd) body = `Last you heard${hd.age < state.age ? ` (age ${hd.age})` : ''}: ${hd.job}${hd.married ? ', married' : hd.divorced ? ', divorced' : ', single'}${hd.kids ? `, ${hd.kids} kid${hd.kids > 1 ? 's' : ''}` : ''}, living in ${placeName(hd.place)}.`;
+    else body = 'No news since graduation.';
+    return `<div class="invrow"><div class="itop"><span><b>${c.name}</b> <span class="tick">${c.sup || !CLASS_KINDS[c.kind].alt ? CLASS_KINDS[c.kind].tag : CLASS_KINDS[c.kind].alt}</span></span><span class="price">${!c.alive && c.deathKnown ? '✝' : 'age ' + (rel ? rel.age : c.alive ? c.age : state.age)}</span></div><div class="owned">${body}</div></div>`;
+  }).join('');
   return h;
 }
 // someone next door who would notice a break-in
@@ -12639,7 +12881,7 @@ function petsYear(a, canPrompt){
         asked = true;
         presentCustom(`${p.name} the ${petLabel(p)} is sick. The vet quotes ${fmt(bill)} for treatment.`, [
           canPay(bill) ? {label:`Pay for treatment (${fmt(bill)})`, run:() => { pay(bill); p.sick = false; p.health = Math.min(100, p.health + 20); p.bond = Math.min(100, p.bond + 5); pushEntry(state.age, `${p.name} pulls through after treatment.`, {happy:4}); }} : null,
-          {label:'Wait and hope it passes', run:() => { if(Math.random() < 0.5){ p.sick = false; pushEntry(state.age, `${p.name} recovers on their own.`, {happy:2}); } else { p.health = Math.max(0, p.health - 30); pushEntry(state.age, `${p.name} gets worse without treatment.`, {happy:-4}); } }},
+          {label:'Wait and hope it passes', run:() => { if(Math.random() < 0.5){ p.sick = false; pushEntry(state.age, `${p.name} the ${petLabel(p)} recovers on their own.`, {happy:2}); } else { p.health = Math.max(0, p.health - 30); pushEntry(state.age, `${p.name} gets worse without treatment.`, {happy:-4}); } }},
         ].filter(Boolean));
       } else { p.health = Math.max(0, p.health - 10); }
     }
@@ -13706,6 +13948,7 @@ function socialPanelHtml(){
   });
   h += neighborsHtml();
   h += rivalHtml();
+  h += classHtml();
   h += lostTouchHtml();
   h += petsHtml() + inMemoryHtml();
   return h;
@@ -16866,6 +17109,7 @@ function schoolYear(a){
       [state.stats.health >= 85, 'Most Athletic'], [state.relationships.filter(r => r.type === 'Friend').length >= 4, 'Most Popular']].filter(x => x[0]);
     if(sup.length && Math.random() < 0.6){ e.superlative = pick(sup)[1]; pushEntry(a, `${state.name}'s classmates vote them "${e.superlative}" in the senior yearbook.`, {happy:3}); }
     setLevel('High School'); e.school = null;
+    classStart(a);
     if(e.gpa >= 97 && state.stats.smarts >= 80){ e.valedictorian = true; pushEntry(a, `${state.name} graduates at the top of the class (GPA ${Math.round(e.gpa)}) and gives the valedictorian speech. A merit scholarship comes with it.`, {happy:10, smarts:2}); }
     else pushEntry(a, `${state.name} graduates high school (GPA ${Math.round(e.gpa)})${e.gpa >= 88 ? ' with honors' : ''}.`, {happy: e.gpa >= 88 ? 8 : 6});
     collegeApplications(true);
@@ -17513,7 +17757,7 @@ function langHtml(){
 }
 function getGED(){
   const c = inflR(300, 10); if(EDU_RANK[ED().level] >= 1 || !ensureCash(c)) return;
-  state.money -= c; setLevel('High School');
+  state.money -= c; setLevel('High School'); state.classNone = true;
   pushEntry(state.age, `${state.name} earns a high school equivalency diploma.`, {smarts:2, happy:4});
   render();
 }
@@ -17598,8 +17842,8 @@ function workYear(a){
   // stress wears on health in the years without a break from it; exercise helps the body cope
   const stressHurts = stressHealth && !unwound(state.lastDone) && Math.random() < (exercisedThisYear() ? 0.3 : 0.6);
   if(stressHurts || stressHappy) applyDelta({health: stressHurts ? stressHealth : 0, happy:stressHappy});
-  if(stressHurts && state.stats.health < 50 && Math.random() < 0.3) pushEntry(a, freshLine('stressHp', [`The pressure of work as ${j.title || rank.title} is wearing ${state.name} down. A real break, or some exercise, would help.`,
-    `${state.name} is running on fumes at work. Their doctor would tell them to take a vacation.`, `Long, tense days as ${j.title || rank.title} are taking a toll on ${state.name}'s health.`]), {});
+  if(stressHurts && state.stats.health < 50 && Math.random() < 0.3) pushEntry(a, freshLine('stressHp', [`The pressure of work as ${aan(j.title || rank.title)} is wearing ${state.name} down. A real break, or some exercise, would help.`,
+    `${state.name} is running on fumes at work. Their doctor would tell them to take a vacation.`, `Long, tense days as ${aan(j.title || rank.title)} are taking a toll on ${state.name}'s health.`]), {});
   const info = TRACK_INFO[j.track] || {};
   if(info.maxAge && a >= info.maxAge){
     convertCoworkersToFriends(); state.job = null;
@@ -18312,7 +18556,10 @@ function practiceHobby(key){
   const milestone = hobbyTier(hb.level) !== hobbyTier(wasLevel);
   pushEntry(state.age, milestone
     ? `${state.name} ${({Beginner:'takes up', Skilled:'keeps at it and gets good at', Expert:'keeps at it and becomes an expert at', Master:'keeps at it and masters'})[hobbyTier(hb.level)] || 'keeps at'} ${hobbyNoun(h)}.`
-    : `${state.name} spends time on ${hobbyNoun(h)}.`, {});
+    : pick(({Beginner:[`${state.name} keeps at ${hobbyNoun(h)}, still learning the basics.`, `${state.name} spends time on ${hobbyNoun(h)}, slowly getting the hang of it.`],
+      Skilled:[`${state.name} puts in a good year of ${hobbyNoun(h)}, and it shows.`, `${state.name} spends time on ${hobbyNoun(h)}, and keeps getting better.`],
+      Expert:[`${state.name} keeps sharp at ${hobbyNoun(h)}. People ask them for tips now.`, `${state.name} spends time on ${hobbyNoun(h)}, chasing the last few things they haven't mastered.`],
+      Master:[`${state.name} spends time on ${hobbyNoun(h)}, purely for the joy of it now.`, `${state.name} still makes time for ${hobbyNoun(h)}, as good as ever.`]})[hobbyTier(hb.level)] || [`${state.name} spends time on ${hobbyNoun(h)}.`]), {});
   // a skilled hobbyist runs into people who love the same thing
   if(hb.level >= 35 && state.age >= 8 && !state.done.hobFriend && !state.crime.prison && state.relationships.length < 60 && Math.random() < 0.04){
     state.done.hobFriend = true;
@@ -19756,7 +20003,7 @@ const SUBMENUS = {
   act:    [['do', 'Activities', /relax|health & fitness|friends & community|going out|treat yourself|^more$|community garden|self-defense/i], ['travel', 'Travel', /^travel/i], ['hobbies', 'Hobbies', /hobbies|try something new/i]],
   edu:    [['school', 'School', /keep learning|school life|campus life|how you're doing|college outlook|pen pal|reading challenge/i], ['record', 'Record', /education record/i], ['lang', 'Languages', /^languages/i], ['next', 'Next steps', /graduate school|education pays/i]],
   job:    [['work', 'My work', /performance|career ladder|work history/i], ['find', 'Find a job', /career tracks/i], ['mil', 'Military', /military service/i], ['gov', 'Politics', /government/i]],
-  soc:    [['social', 'Socialize', /needs attention|big birthdays|get together/i], ['family', 'Family', /^partner|^family|family line|in memory/i], ['friends', 'Friends', /^friends|^coworkers|professional network|^your rival/i], ['nbrs', 'Neighbors', /^neighbors/i], ['pets', 'Pets', /pet/i]],
+  soc:    [['social', 'Socialize', /needs attention|big birthdays|get together/i], ['family', 'Family', /^partner|^family|family line|in memory/i], ['friends', 'Friends', /^friends|^coworkers|professional network|^your rival|^class of/i], ['nbrs', 'Neighbors', /^neighbors/i], ['pets', 'Pets', /pet/i]],
   bank:   [['overview', 'Overview', null], ['debt', 'Debt', /your debt/i], ['save', 'Saving', /emergency fund|^savings|auto-save|certificates|retirement|college fund/i], ['credit', 'Borrowing', /credit|^loans|debt relief/i], ['protect', 'Protect', /insurance|estate planning|giving|trust/i]],
   inv:    [['mine', 'My portfolio', /^the market|your performance|where this could go|your portfolio|your holdings|portfolio checkup|open orders|ready-made|^auto-invest/i], ['market', 'Buy & sell', /^sort$|world outlook|market news|^show$|investment club/i], ['angel', 'Startups', /angel/i]],
   ast:    [['home', 'Property', /what you own|your city|where you live|real estate/i], ['license', 'License', /driver's license/i], ['mine', 'My things', /your things|car sharing|valuables cover/i], ['shop', 'Shop', /^(homes|vehicles|jewelry|collectibles)/i]],
@@ -20315,7 +20562,7 @@ function die(cause){
     : ['peacefully, in their sleep', state.relationships.some(r => ['Spouse', 'Partner', 'Child', 'Sibling'].includes(r.type)) ? 'surrounded by family' : 'quietly, after a long life','after a remarkably long and full life'];
   const how = pick(causes);
   state.obit = {title: `${state.name}'s record closes at ${state.age}${state.generation > 1 ? ' (generation ' + state.generation + ')' : ''}`,
-    text: `They passed ${how}${a >= 90 && !/long/.test(how) ? ', having lived to a remarkable age' : ''}.${placeLifeText()}${state.fame.peak >= 50 ? (state.fame.peak >= 70 ? ' Fans around the world mourn ' + (state.fame.peak >= 90 ? 'an icon' : 'a superstar') : ' Fans mourn a familiar face') + (state.fame.awards.length ? ' with ' + state.fame.awards.length + ' major award' + (state.fame.awards.length > 1 ? 's' : '') : '') + '.' : ''}${rivalObitText(a)} Final net worth: ${fmt(netWorth())} (about ${fmt(netWorth() / state.econ.cumInflation)} in today's money). ${legacyText()} Health: ${state.stats.health}, Happiness: ${state.stats.happy}.`};
+    text: `They passed ${how}${a >= 90 && !/long/.test(how) ? ', having lived to a remarkable age' : ''}.${placeLifeText()}${state.fame.peak >= 50 ? (state.fame.peak >= 70 ? ' Fans around the world mourn ' + (state.fame.peak >= 90 ? 'an icon' : 'a superstar') : ' Fans mourn a familiar face') + (state.fame.awards.length ? ' with ' + state.fame.awards.length + ' major award' + (state.fame.awards.length > 1 ? 's' : '') : '') + '.' : ''}${rivalObitText(a)}${classObitText()} Final net worth: ${fmt(netWorth())} (about ${fmt(netWorth() / state.econ.cumInflation)} in today's money). ${legacyText()} Health: ${state.stats.health}, Happiness: ${state.stats.happy}.`};
   document.getElementById('choices').innerHTML = '';
   try{ achOnDeath(); } catch(e){}
   showGameOver();
@@ -21946,10 +22193,10 @@ const CROSSROADS = [
   }},
   {key:'newindustry', news:true, min:22, max:50, cond:() => !notCareer(state.job) && newTrack() !== null, run(a){
     const t = newTrack(), rank = Math.max(bestRankFor(t, startRankFor(t)), 0), j = state.job, sal = startingSalary(t, rank);
-    return presentCrossroads('Jump to a new industry?', `${t} is booming, a whole new industry hiring as fast as it can. ${state.name} could leave ${j.title} to become ${aan(CAREERS[t][rank].title)} at ${fmt(sal)}.`, [
+    return presentCrossroads('Jump to a new industry?', `${t} is booming, a whole new industry hiring as fast as it can. ${state.name} could leave their job as ${aan(j.title)} to become ${aan(CAREERS[t][rank].title)} at ${fmt(sal)}.`, [
       {label:`Join ${t.toLowerCase()}`, pros:['ground floor of something huge', 'fast promotions if it takes off'], cons:['new industries can bust', 'start over in a new field'], run:() => {
         const old = j.title; threadJob(t, rank);
-        pushEntry(a, `${state.name} leaves ${old} to join the ${t.toLowerCase()} boom as ${state.job.title}.`, {happy:6});
+        pushEntry(a, `${state.name} leaves their job as ${aan(old)} to join the ${t.toLowerCase()} boom as ${aan(state.job.title)}.`, {happy:6});
         seedThread('xr', {kind:'pioneer', track:t}, `Left ${old} for the new ${t.toLowerCase()} industry`, rint(3, 5), 'pioneer');
       }},
       {label:'Stay in your field', pros:['the safety of what you know'], cons:['watch others ride the wave'], run:() => pushEntry(a, `${state.name} stays put while ${t.toLowerCase()} booms.`, {})},
@@ -22957,6 +23204,9 @@ const ACHIEVEMENTS = [
   {k:'headhunted', cat:'Career', icon:'📨', tier:'bronze', name:'Headhunted', desc:'Take a job offer from another city', test:() => (state.headhunted || 0) >= 1},
   {k:'rivalwin', cat:'Family', icon:'🥊', tier:'silver', name:'Worthy Opponent', desc:'Beat your rival 10 times', test:() => !!state.rival && state.rival.w >= 10},
   {k:'rivalpeace', cat:'Family', icon:'🕊️', tier:'bronze', name:'Old Enemies', desc:'Make peace with a rival', test:() => !!state.rivalPeaceMade},
+  {k:'reuniontop', cat:'Family', icon:'🎓', tier:'silver', name:'Head of the Class', desc:'Be the most successful person at a 20-year class reunion or later', test:() => !!(state.classOf && state.classOf.top)},
+  {k:'reunionlove', cat:'Family', icon:'💞', tier:'silver', name:'Better Late', desc:'Go out with your old high school crush after a reunion', test:() => !!state.reunionLove},
+  {k:'reuniongold', cat:'Family', icon:'🏅', tier:'gold', name:'Golden Class', desc:'Go to your 50-year class reunion', test:() => !!(state.classOf && state.classOf.golden)},
   {k:'ldlove', cat:'Family', icon:'💌', tier:'silver', name:'Worth the Miles', desc:'Make a long-distance relationship work', test:() => !!state.ldWin},
   {k:'hometownhero', cat:'Fame', icon:'🗝️', tier:'gold', name:'Hometown Hero', desc:'Be honored by your hometown', test:() => state.honoredAge != null},
   {k:'rooted', cat:'Life', icon:'🌳', tier:'silver', name:'Deep Roots', desc:'Reach 70 without ever leaving your hometown', test:() => state.age >= 70 && new Set(placesLived()).size === 1},
@@ -23213,12 +23463,16 @@ function openAchievements(){
 function closeAchievements(){ document.getElementById('achModal').hidden = true; }
 // ---------- What's new: the notes for the latest update, shown once to returning players ----------
 const WN_KEY = "bytelife-update-seen";
-const UPDATE_NOTES = {id:'2028-02-rivals', title:'The rivals update', date:'December 2026', groups:[
-  ['New: rivals',[
-    ['🥊', 'Someone may decide they have to beat you: a classmate who transfers in, a sharp new hire at work, or a competitor who opens across town. One rival at a time, and they can stick around for years.'],
-    ['🏆', 'Rivals compete with you for top grades, field day, class president, big accounts and contracts. Your stats decide who wins, and the head-to-head score is kept. A work rivalry pushes you a little harder toward promotions.'],
-    ['💬', 'They bring decisions: gossip behind your back, bets on who can do better, and hard times where you can reach out or quietly enjoy it. Find your rival in the Friends section of the People tab, where you can offer a truce, show them up, or look them up.'],
-    ['🕊️', 'Rivalries can fade, end in friendship, or last a lifetime and make it into your obituary. Two new achievements: Worthy Opponent and Old Enemies.'],
+const UPDATE_NOTES = {id:'2028-03-reunions', title:'The class reunion update', date:'December 2026', groups:[
+  ['New: your graduating class',[
+    ['🎓', 'Graduating high school now gives you a class: six classmates, including the star student, the class clown, the athlete, your old crush, the bully and the quiet one. Their lives go on after school. They find jobs, marry, have kids, move away, make fortunes or lose them.'],
+    ['💌', 'Every ten years an invitation arrives for your class reunion. Go as you are, go and polish your story a little (someone might check), or skip it. At the reunion you find out what became of everyone, and whether the yearbook got it right.'],
+    ['💞', 'Reunions can change things. An old classmate can become a friend again, the bully might finally apologize, and if you and your old crush are both single, the night might not end at the door. Classmates who have passed away are remembered at the next one.'],
+    ['🔎', 'Find your class in the Friends section of the People tab. It shows what you last heard about each classmate. You can look someone up, reach out to an old classmate, or help plan the next reunion. Between reunions, news about them reaches you through the grapevine.'],
+    ['🏅', 'Three new achievements: Head of the Class, Better Late and Golden Class.'],
+  ]],
+  ['Improvements',[
+    ['✍️', 'Practicing a hobby now reads differently as you improve, from learning the basics to doing it for the joy of it. Job and pet lines read more naturally.'],
   ]],
 ]};
 function whatsNewHtml(){
